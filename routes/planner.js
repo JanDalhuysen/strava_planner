@@ -3,9 +3,9 @@ const router = express.Router();
 const fs = require("fs");
 const path = require("path");
 const { Graph } = require("../services/graph");
-const { orderSegments, buildSegmentPaths, stitchRoute } = require("../services/routing");
-const { fetchRoadsForCity, getCachedRoadsByKey, cacheKeyFor } = require("../services/overpass");
-const { generateGPX } = require("../services/export");
+const { buildSegmentPaths, stitchRoute } = require("../services/routing");
+const { cacheKeyFor } = require("../services/overpass");
+const { validCityKey, validCoordinate, validNodeId, validNode } = require("../services/validation");
 
 const CACHE_DIR = path.join(__dirname, "..", "data");
 const graphCache = new Map();
@@ -20,19 +20,9 @@ function getOrBuildGraph(roadData) {
   return graph;
 }
 
-function loadSegments() {
-  const file = path.join(CACHE_DIR, "segments.json");
-  if (!fs.existsSync(file)) return [];
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return [];
-  }
-}
-
 router.post("/nearest", (req, res) => {
   const { cityKey, lat, lon } = req.body || {};
-  if (!cityKey || lat === undefined || lon === undefined) {
+  if (!validCityKey(cityKey) || !validCoordinate(lat, lon)) {
     return res.status(400).json({ error: "Missing cityKey, lat, or lon" });
   }
 
@@ -60,10 +50,10 @@ router.post("/nearest", (req, res) => {
 router.post("/path", (req, res) => {
   const { cityKey, startNodeId, endNodeId, startNode, endNode } = req.body || {};
 
-  const fromId = startNode?.id || startNodeId;
-  const toId = endNode?.id || endNodeId;
+  const fromId = startNode?.id ?? startNodeId;
+  const toId = endNode?.id ?? endNodeId;
 
-  if (!cityKey || !fromId || !toId) {
+  if (!validCityKey(cityKey) || !validNodeId(fromId) || !validNodeId(toId) || (startNode && !validNode(startNode)) || (endNode && !validNode(endNode))) {
     return res.status(400).json({ error: "Missing cityKey, startNodeId/startNode, or endNodeId/endNode" });
   }
 
@@ -101,7 +91,20 @@ router.post("/path", (req, res) => {
 router.post("/route", async (req, res) => {
   const { cityKey, segments, restDistanceMeters } = req.body || {};
 
-  if (!cityKey || !segments?.length || restDistanceMeters === undefined) {
+  if (
+    !validCityKey(cityKey) ||
+    !Array.isArray(segments) ||
+    !segments.length ||
+    !Number.isFinite(restDistanceMeters) ||
+    restDistanceMeters < 0 ||
+    !segments.every(
+      (seg) =>
+        seg &&
+        typeof seg.name === "string" &&
+        (seg.startNode ? validNode(seg.startNode) : validNodeId(seg.startNodeId)) &&
+        (seg.endNode ? validNode(seg.endNode) : validNodeId(seg.endNodeId)),
+    )
+  ) {
     return res.status(400).json({ error: "Missing cityKey, segments, or restDistanceMeters" });
   }
 
@@ -122,9 +125,7 @@ router.post("/route", async (req, res) => {
   try {
     const overlay = graph.buildVirtualOverlay(virtualNodes);
 
-    const ordered = orderSegments(graph, segments, overlay);
-
-    const { segmentPaths, segmentEdges } = await buildSegmentPaths(graph, ordered, overlay);
+    const { segmentPaths, segmentEdges } = await buildSegmentPaths(graph, segments, overlay);
 
     const legs = stitchRoute(graph, segmentPaths, restDistanceMeters, segmentEdges, overlay);
 

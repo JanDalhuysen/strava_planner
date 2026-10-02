@@ -302,6 +302,7 @@ class Graph {
     if (!nearestPoint) return nearestNode;
 
     if (nearestPoint.distance > 150) {
+      if (!nearestNode) return null;
       return {
         id: nearestNode.id,
         lat: nearestNode.lat,
@@ -850,7 +851,7 @@ ${routeSvg}</svg>`;
 
     const mapWidth = maxX - minX;
     const mapHeight = maxY - minY;
-    const scale = Math.min(width / mapWidth, height / mapHeight);
+    const scale = Math.min(width / (mapWidth || 1), height / (mapHeight || 1));
     const xOffset = (width - mapWidth * scale) / 2;
     const yOffset = (height - mapHeight * scale) / 2;
 

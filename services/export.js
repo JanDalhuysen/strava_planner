@@ -3,7 +3,8 @@ function generateGPX(legs, routeName = "Strava Segment Route") {
 
   for (const leg of legs) {
     const coords = leg.coords || [];
-    const startIndex = trkpts.length > 0 ? 1 : 0;
+    const lastPoint = trkpts[trkpts.length - 1];
+    const startIndex = lastPoint && coords.length && lastPoint.lat === coords[0][0] && lastPoint.lon === coords[0][1] ? 1 : 0;
     for (let j = startIndex; j < coords.length; j++) {
       trkpts.push({
         lat: coords[j][0],

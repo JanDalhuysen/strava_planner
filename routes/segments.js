@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const fs = require("fs");
 const path = require("path");
+const { validLegs, validNode } = require("../services/validation");
 
 const DATA_FILE = path.join(__dirname, "..", "data", "segments.json");
 
@@ -24,9 +25,18 @@ router.get("/", (req, res) => {
 });
 
 router.post("/", (req, res) => {
-  const { name, coords, path, startNode, endNode, distance, city } = req.body;
+  const { name, coords, path, startNode, endNode, distance, city } = req.body || {};
 
-  if (!name || !coords?.length || !path?.length) {
+  if (
+    typeof name !== "string" ||
+    !name.trim() ||
+    !validLegs([{ name, coords, path }], true) ||
+    !validNode(startNode) ||
+    !validNode(endNode) ||
+    !Number.isFinite(distance) ||
+    distance < 0 ||
+    (city !== undefined && typeof city !== "string")
+  ) {
     return res.status(400).json({ error: "Missing required segment data" });
   }
 
@@ -50,7 +60,14 @@ router.post("/", (req, res) => {
 });
 
 router.put("/:id", (req, res) => {
-  const { name, reverse, move } = req.body;
+  const { name, reverse, move } = req.body || {};
+  if (
+    (name !== undefined && (typeof name !== "string" || !name.trim())) ||
+    (reverse !== undefined && typeof reverse !== "boolean") ||
+    (move !== undefined && !Number.isInteger(move))
+  ) {
+    return res.status(400).json({ error: "Invalid segment update" });
+  }
   const segments = loadSegments();
   const idx = segments.findIndex((s) => s.id === req.params.id);
 
@@ -75,7 +92,7 @@ router.put("/:id", (req, res) => {
   }
 
   saveSegments(segments);
-  res.json(segments[idx]);
+  res.json(segments.find((segment) => segment.id === req.params.id));
 });
 
 router.delete("/:id", (req, res) => {

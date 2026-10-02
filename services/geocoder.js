@@ -1,4 +1,4 @@
-const USER_AGENT = "StravaSegmentPlanner/1.0 (contact: cyclist-planner@example.com)";
+const USER_AGENT = "StravaSegmentPlanner/1.0 (https://github.com/JanDalhuysen/strava_planner)";
 
 const PHOTON_URL = "https://photon.komoot.io/api/";
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
@@ -14,7 +14,7 @@ async function geocodeCity(cityName) {
 
 async function _geocodePhoton(cityName) {
   const url = `${PHOTON_URL}?q=${encodeURIComponent(cityName)}&limit=5`;
-  const resp = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+  const resp = await fetch(url, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(15000) });
   if (!resp.ok) throw new Error(`Photon request failed with status code ${resp.status}`);
 
   const data = await resp.json();
@@ -56,6 +56,7 @@ async function _geocodeNominatim(cityName) {
 
   const resp = await fetch(url, {
     headers: { "User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9" },
+    signal: AbortSignal.timeout(15000),
   });
   if (!resp.ok) throw new Error(`Nominatim request failed with status code ${resp.status}`);
 

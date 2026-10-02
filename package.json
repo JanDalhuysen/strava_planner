@@ -4,7 +4,7 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test",
     "start": "node server.js"
   },
   "repository": {
@@ -15,12 +15,15 @@
   "author": "",
   "license": "ISC",
   "type": "commonjs",
+  "engines": {
+    "node": ">=22"
+  },
   "bugs": {
     "url": "https://github.com/JanDalhuysen/strava_planner/issues"
   },
   "homepage": "https://github.com/JanDalhuysen/strava_planner#readme",
   "devDependencies": {
-    "prettier": "^3.9.5"
+    "prettier": "^3.9.9"
   },
   "dependencies": {
     "express": "^5.2.1"

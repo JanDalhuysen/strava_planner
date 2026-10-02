@@ -3,7 +3,7 @@ const router = express.Router();
 const fs = require("fs");
 const path = require("path");
 const { geocodeCity } = require("../services/geocoder");
-const { fetchRoadsForCity, getCachedRoadsByKey, cacheKeyFor } = require("../services/overpass");
+const { fetchRoadsForCity, cacheKeyFor, validateBbox } = require("../services/overpass");
 const { Graph } = require("../services/graph");
 
 const CACHE_DIR = path.join(__dirname, "..", "data");
@@ -36,7 +36,7 @@ function getOrBuildGraph(roadData) {
 }
 
 router.get("/search", async (req, res) => {
-  const query = req.query.q?.trim();
+  const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
   if (!query) return res.status(400).json({ error: "Search query required" });
 
   try {
@@ -55,7 +55,13 @@ router.get("/cached", (req, res) => {
       .filter((file) => /^osm_[A-Za-z0-9_-]+\.json$/.test(file))
       .map((file) => {
         const cityKey = file.slice(4, -5);
-        const data = JSON.parse(fs.readFileSync(path.join(CACHE_DIR, file), "utf8"));
+        let data;
+        try {
+          data = JSON.parse(fs.readFileSync(path.join(CACHE_DIR, file), "utf8"));
+        } catch {
+          // One incomplete cache must not hide all the other saved cities.
+          return null;
+        }
 
         if (!data?.city?.displayName || !data.city.bbox || !data.nodes || !Array.isArray(data.ways) || data.ways.length === 0) {
           return null;
@@ -85,22 +91,30 @@ router.get("/cached", (req, res) => {
 router.get("/load", async (req, res) => {
   const { osmType, osmId, south, north, west, east, cityName } = req.query;
 
-  if (!osmType || !osmId || !south || !north || !west || !east) {
+  if (
+    typeof osmType !== "string" ||
+    !/^(?:N|W|R|node|way|relation)$/.test(osmType) ||
+    typeof osmId !== "string" ||
+    !/^\d+$/.test(osmId) ||
+    ![south, north, west, east].every((value) => typeof value === "string" && value.trim() && Number.isFinite(Number(value))) ||
+    (cityName !== undefined && typeof cityName !== "string")
+  ) {
     return res.status(400).json({ error: "Missing osmType, osmId, or bounding box coordinates" });
   }
 
   const cityKey = `${osmType}_${osmId}`;
+  const bbox = { minLat: Number(south), maxLat: Number(north), minLon: Number(west), maxLon: Number(east) };
+  try {
+    validateBbox(bbox);
+  } catch (error) {
+    return res.status(400).json({ error: error.message });
+  }
 
   try {
     // Build city object for the overpass service
     const city = {
       displayName: cityName || cityKey,
-      bbox: {
-        minLat: parseFloat(south),
-        maxLat: parseFloat(north),
-        minLon: parseFloat(west),
-        maxLon: parseFloat(east),
-      },
+      bbox,
       osmType,
       osmId,
     };

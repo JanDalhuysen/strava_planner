@@ -15,6 +15,7 @@ const CACHE_DIR = path.join(__dirname, "..", "data");
 const MAX_CACHE_AGE_MS = 24 * 60 * 60 * 1000;
 
 function cacheFile(cacheKey) {
+  if (typeof cacheKey !== "string" || !/^[A-Za-z0-9_-]+$/.test(cacheKey)) throw new Error("Invalid city key");
   return path.join(CACHE_DIR, `osm_${cacheKey}.json`);
 }
 
@@ -45,6 +46,9 @@ function getCachedRoadsByKey(cacheKey) {
 
 function validateBbox(bbox) {
   const { minLat, maxLat, minLon, maxLon } = bbox;
+  if (![minLat, maxLat, minLon, maxLon].every(Number.isFinite) || minLat < -90 || maxLat > 90 || minLon < -180 || maxLon > 180 || minLat >= maxLat || minLon >= maxLon) {
+    throw new Error("Invalid bounding box coordinates");
+  }
   const latSpan = maxLat - minLat;
   const lonSpan = maxLon - minLon;
   if (latSpan > 0.25 || lonSpan > 0.35) {
@@ -138,4 +142,4 @@ function cacheKeyFor(city) {
     .replace(/_+/g, "_");
 }
 
-module.exports = { fetchRoadsForCity, getCachedRoadsByKey, cacheKeyFor };
+module.exports = { fetchRoadsForCity, getCachedRoadsByKey, cacheKeyFor, validateBbox };

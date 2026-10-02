@@ -29,6 +29,17 @@ const state = {
 
 let map;
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+}
+
+function invalidateRoute() {
+  state.routeLegs = [];
+  state.routeLayerGroup.clearLayers();
+  document.getElementById("section-results").classList.add("hidden");
+  drawAllSegments();
+}
+
 // Initialize the Application
 document.addEventListener("DOMContentLoaded", () => {
   // Initialize Lucide Icons
@@ -96,6 +107,7 @@ function setupEventListeners() {
   const restSliderVal = document.getElementById("rest-distance-val");
   restSlider.addEventListener("input", (e) => {
     restSliderVal.textContent = parseFloat(e.target.value).toFixed(1);
+    invalidateRoute();
   });
 
   const btnGenerateRoute = document.getElementById("btn-generate-route");
@@ -195,8 +207,8 @@ async function performCitySearch() {
       const subtitle = nameParts.slice(2).join(",").trim();
 
       item.innerHTML = `
-        <span class="result-title">${title}</span>
-        <span class="result-subtitle">${subtitle || city.displayName}</span>
+        <span class="result-title">${escapeHtml(title)}</span>
+        <span class="result-subtitle">${escapeHtml(subtitle || city.displayName)}</span>
       `;
 
       item.addEventListener("click", () => selectCity(city));
@@ -232,6 +244,7 @@ async function selectCity(city, fromCache = false) {
     const data = await res.json();
 
     // Update global state
+    if (state.isDrawing) cancelSegmentDrawing();
     state.cityKey = data.cityKey;
     state.cityName = cityName;
     state.cityBbox = bbox;
@@ -480,6 +493,7 @@ function saveCurrentSegment(name) {
   };
 
   state.segments.push(newSegment);
+  invalidateRoute();
 
   map.off("mousemove", handleMapMouseMove);
   state.hoverMarker = null;
@@ -515,7 +529,7 @@ function drawAllSegments() {
       opacity: 0.9,
       dashArray: null,
     })
-      .bindTooltip(`Segment ${index + 1}: ${seg.name}`, { sticky: true })
+      .bindTooltip(`Segment ${index + 1}: ${escapeHtml(seg.name)}`, { sticky: true })
       .addTo(state.segmentsLayerGroup);
 
     // Start Marker (Green Circle)
@@ -526,7 +540,7 @@ function drawAllSegments() {
       weight: 2,
       fillOpacity: 1,
     })
-      .bindPopup(`<b>${seg.name} Start</b>`)
+      .bindPopup(`<b>${escapeHtml(seg.name)} Start</b>`)
       .addTo(state.segmentsLayerGroup);
 
     // End Marker (Dark Red Circle)
@@ -537,7 +551,7 @@ function drawAllSegments() {
       weight: 2,
       fillOpacity: 1,
     })
-      .bindPopup(`<b>${seg.name} End</b>`)
+      .bindPopup(`<b>${escapeHtml(seg.name)} End</b>`)
       .addTo(state.segmentsLayerGroup);
   });
 
@@ -569,7 +583,7 @@ function updateSegmentsList() {
       <div class="segment-card-header">
         <div class="segment-title-group">
           <span class="segment-number">${idx + 1}</span>
-          <input type="text" class="segment-name" value="${seg.name}" data-index="${idx}">
+          <input type="text" class="segment-name" value="${escapeHtml(seg.name)}" data-index="${idx}">
         </div>
         <div class="segment-card-actions">
           <button class="icon-btn btn-reverse" title="Reverse segment direction" data-index="${idx}">
@@ -602,6 +616,7 @@ function updateSegmentsList() {
     input.addEventListener("change", (e) => {
       const idx = parseInt(e.target.dataset.index);
       state.segments[idx].name = e.target.value;
+      invalidateRoute();
       drawAllSegments();
     });
   });
@@ -664,6 +679,7 @@ async function reverseSegment(idx) {
     seg.coords = pathData.coords;
     seg.path = pathData.path;
     seg.distance = pathData.distance;
+    invalidateRoute();
 
     drawAllSegments();
     updateSegmentsList();
@@ -682,6 +698,7 @@ function moveSegment(idx, offset) {
   const temp = state.segments[idx];
   state.segments[idx] = state.segments[targetIdx];
   state.segments[targetIdx] = temp;
+  invalidateRoute();
 
   drawAllSegments();
   updateSegmentsList();
@@ -691,6 +708,7 @@ function moveSegment(idx, offset) {
 function deleteSegment(idx) {
   const name = state.segments[idx].name;
   state.segments.splice(idx, 1);
+  invalidateRoute();
 
   drawAllSegments();
   updateSegmentsList();
@@ -706,6 +724,7 @@ async function generateRoute() {
 
   const restKm = parseFloat(document.getElementById("rest-distance").value);
   const restMeters = restKm * 1000;
+  invalidateRoute();
 
   setLoading(true, "Synthesizing route with easy riding rest intervals...");
 
@@ -770,7 +789,7 @@ function renderRoute(legs) {
       lineCap: "round",
       lineJoin: "round",
     })
-      .bindTooltip(isSegment ? `<b>Segment effort:</b> ${leg.name}` : `<b>Rest section:</b> ${(leg.distance / 1000).toFixed(2)} km`, { sticky: true })
+      .bindTooltip(isSegment ? `<b>Segment effort:</b> ${escapeHtml(leg.name)}` : `<b>Rest section:</b> ${(leg.distance / 1000).toFixed(2)} km`, { sticky: true })
       .addTo(state.routeLayerGroup);
 
     if (isSegment) {
@@ -785,7 +804,7 @@ function renderRoute(legs) {
           iconAnchor: [13, 13],
         }),
       })
-        .bindPopup(`<b>Start of segment: ${leg.name}</b>`)
+        .bindPopup(`<b>Start of segment: ${escapeHtml(leg.name)}</b>`)
         .addTo(state.routeLayerGroup);
 
       L.marker(endCoord, {
@@ -796,7 +815,7 @@ function renderRoute(legs) {
           iconAnchor: [13, 13],
         }),
       })
-        .bindPopup(`<b>End of segment: ${leg.name}</b>`)
+        .bindPopup(`<b>End of segment: ${escapeHtml(leg.name)}</b>`)
         .addTo(state.routeLayerGroup);
 
       segmentIndex++;

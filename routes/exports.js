@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { Graph } = require("../services/graph");
 const { generateGPX, generateSVG } = require("../services/export");
+const { validCityKey, validLegs } = require("../services/validation");
 
 const CACHE_DIR = path.join(__dirname, "..", "data");
 const graphCache = new Map();
@@ -21,7 +22,7 @@ function getOrBuildGraph(roadData) {
 router.post("/gpx", (req, res) => {
   const { legs, routeName } = req.body || {};
 
-  if (!legs?.length) {
+  if (!validLegs(legs) || (routeName !== undefined && typeof routeName !== "string")) {
     return res.status(400).json({ error: "No route legs provided" });
   }
 
@@ -41,7 +42,12 @@ router.post("/gpx", (req, res) => {
 router.post("/svg", (req, res) => {
   const { cityKey, legs, width, height } = req.body || {};
 
-  if (!cityKey) {
+  if (
+    !validCityKey(cityKey) ||
+    (legs !== undefined && (!Array.isArray(legs) || (legs.length && !validLegs(legs, true)))) ||
+    (width !== undefined && (!Number.isFinite(width) || width < 1 || width > 10000)) ||
+    (height !== undefined && (!Number.isFinite(height) || height < 1 || height > 10000))
+  ) {
     return res.status(400).json({ error: "Missing cityKey" });
   }
 
@@ -55,7 +61,6 @@ router.post("/svg", (req, res) => {
     const graph = getOrBuildGraph(data);
     const svgWidth = width || 1200;
     const svgHeight = height || 1200;
-    const routeData = legs && legs.length > 0 ? { legs } : null;
 
     const svgContent = generateSVG(graph, legs, svgWidth, svgHeight);
 

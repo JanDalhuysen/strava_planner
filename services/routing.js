@@ -1,5 +1,4 @@
 const { haversine } = require("./haversine");
-const { Graph } = require("./graph");
 
 function orderSegments(graph, segments, overlay = null) {
   if (segments.length <= 1) return [...segments];
@@ -88,6 +87,11 @@ function stitchRoute(graph, segmentPaths, restDistanceMeters, segmentEdges, over
 
       if (detour.distance === Infinity) {
         throw new Error(`Could not find a path (rest detour) between Segment ${i + 1} and Segment ${i + 2}.`);
+      }
+      if (detour.distance < restDistanceMeters) {
+        throw new Error(
+          `Could not find a rest route of at least ${(restDistanceMeters / 1000).toFixed(2)} km between Segment ${i + 1} and Segment ${i + 2}. Try a shorter rest distance or different segments.`,
+        );
       }
 
       legs.push({
