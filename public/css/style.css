@@ -30,6 +30,125 @@
   --sidebar-width: 420px;
 }
 
+.gpx-picker {
+  margin-top: 0;
+}
+
+#btn-browse-heatmap {
+  margin: 10px 0;
+}
+#heatmap-status {
+  margin-top: 8px;
+}
+.heatmap-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  margin: 12px 0;
+}
+.heatmap-scale {
+  flex: 1;
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(to right, rgb(255, 194, 139), rgb(105, 28, 4));
+}
+.gpx-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+#btn-browse-gpx {
+  margin-bottom: 10px;
+}
+.gpx-file-name {
+  display: block;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  margin-bottom: 8px;
+}
+#gpx-open-status {
+  margin-bottom: 0;
+}
+
+.elevation-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  margin: 12px 0 6px;
+  cursor: pointer;
+}
+.elevation-option input {
+  accent-color: var(--color-blue);
+  flex-shrink: 0;
+}
+.elevation-help,
+.elevation-attribution {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--color-text-muted);
+  margin-bottom: 12px;
+}
+.elevation-attribution a {
+  color: var(--color-blue);
+}
+.elevation-results {
+  margin: 18px 0;
+}
+#elevation-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: var(--bg-darker);
+  border-radius: 8px;
+  touch-action: pan-y;
+}
+#elevation-chart text {
+  fill: var(--color-text);
+  font: 10px var(--font-body);
+}
+#elevation-cursor {
+  width: 100%;
+  accent-color: var(--color-blue);
+  margin: 8px 0;
+}
+.elevation-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 10px;
+  margin: 8px 0 12px;
+  color: var(--color-text-muted);
+}
+.effort-key {
+  color: #fc4c02;
+}
+.recovery-key {
+  color: #2196f3;
+}
+.elevation-readout {
+  min-height: 34px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.elevation-leg-list {
+  margin: 12px 0;
+}
+.elevation-leg {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-color);
+  font-size: 12px;
+}
+.elevation-leg span {
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;

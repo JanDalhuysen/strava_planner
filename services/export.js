@@ -2,7 +2,8 @@ function generateGPX(legs, routeName = "Strava Segment Route") {
   const trkpts = [];
 
   for (const leg of legs) {
-    const coords = leg.coords || [];
+    const profile = leg.elevationProfile;
+    const coords = profile ? profile.map((p) => [p.lat, p.lon]) : leg.coords || [];
     const lastPoint = trkpts[trkpts.length - 1];
     const startIndex = lastPoint && coords.length && lastPoint.lat === coords[0][0] && lastPoint.lon === coords[0][1] ? 1 : 0;
     for (let j = startIndex; j < coords.length; j++) {
@@ -10,6 +11,7 @@ function generateGPX(legs, routeName = "Strava Segment Route") {
         lat: coords[j][0],
         lon: coords[j][1],
         type: leg.type,
+        elevation: profile?.[j]?.elevationMeters,
       });
     }
   }
@@ -29,6 +31,7 @@ function generateGPX(legs, routeName = "Strava Segment Route") {
 
   for (const pt of trkpts) {
     gpxContent += `      <trkpt lat="${pt.lat.toFixed(6)}" lon="${pt.lon.toFixed(6)}">\n`;
+    if (Number.isFinite(pt.elevation)) gpxContent += `        <ele>${pt.elevation.toFixed(1)}</ele>\n`;
     gpxContent += `        <desc>${pt.type === "segment" ? "Effort Segment" : "Rest Period"}</desc>\n`;
     gpxContent += `      </trkpt>\n`;
   }

@@ -4,6 +4,12 @@
   "description": "",
   "main": "server.js",
   "scripts": {
+    "strava:login": "node scripts/download-strava-gpx.mjs --login",
+    "strava:gpx": "node scripts/download-strava-gpx.mjs",
+    "import:elevation": "node scripts/import-elevation.js",
+    "check:elevation": "node scripts/check-elevation.js",
+    "compare:elevation": "node scripts/compare-elevation.js",
+    "compare:devices": "node scripts/compare-devices.js",
     "test": "node --test",
     "start": "node server.js"
   },
@@ -23,6 +29,7 @@
   },
   "homepage": "https://github.com/JanDalhuysen/strava_planner#readme",
   "devDependencies": {
+    "playwright": "^1.63.0",
     "prettier": "^3.9.9"
   },
   "dependencies": {

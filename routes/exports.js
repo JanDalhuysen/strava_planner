@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { Graph } = require("../services/graph");
 const { generateGPX, generateSVG } = require("../services/export");
-const { validCityKey, validLegs } = require("../services/validation");
+const { validCityKey, validLegs, validElevationProfiles } = require("../services/validation");
 
 const CACHE_DIR = path.join(__dirname, "..", "data");
 const graphCache = new Map();
@@ -22,7 +22,7 @@ function getOrBuildGraph(roadData) {
 router.post("/gpx", (req, res) => {
   const { legs, routeName } = req.body || {};
 
-  if (!validLegs(legs) || (routeName !== undefined && typeof routeName !== "string")) {
+  if (!validLegs(legs) || !validElevationProfiles(legs) || (routeName !== undefined && typeof routeName !== "string")) {
     return res.status(400).json({ error: "No route legs provided" });
   }
 

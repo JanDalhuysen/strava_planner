@@ -401,7 +401,7 @@ class Graph {
 
       for (const item of list) {
         const vn = item.node;
-        overlay.nodes[vn.id] = { id: vn.id, lat: parseFloat(vn.lat), lon: parseFloat(vn.lon) };
+        overlay.nodes[vn.id] = { id: vn.id, lat: parseFloat(vn.lat), lon: parseFloat(vn.lon), u: vn.u, v: vn.v, fraction: vn.fraction };
       }
 
       const getOriginalEdge = (from, to) => {

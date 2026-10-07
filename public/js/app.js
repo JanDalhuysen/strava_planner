@@ -6,6 +6,7 @@ const state = {
   ways: [], // All roads in the city
   segments: [], // [{ name, startNode, endNode, coords, distance, path }]
   routeLegs: [], // Stitched legs of the generated route
+  elevationMarker: null,
 
   // Selection state when drawing a segment
   isDrawing: false,
@@ -21,6 +22,11 @@ const state = {
   segmentsLayerGroup: null,
   routeLayerGroup: null,
   tempLayerGroup: null,
+  gpxLayerGroup: null,
+  gpxBounds: null,
+  heatmapLayerGroup: null,
+  heatmapData: null,
+  heatmapBounds: null,
 
   // Map markers
   startMarker: null,
@@ -35,6 +41,10 @@ function escapeHtml(value) {
 
 function invalidateRoute() {
   state.routeLegs = [];
+  if (state.elevationMarker) {
+    state.elevationMarker.remove();
+    state.elevationMarker = null;
+  }
   state.routeLayerGroup.clearLayers();
   document.getElementById("section-results").classList.add("hidden");
   drawAllSegments();
@@ -51,6 +61,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Bind UI Events
   setupEventListeners();
   loadCachedCities();
+  loadDownloadedGpx();
 });
 
 // Initialize Leaflet Map
@@ -71,10 +82,55 @@ function initMap() {
   state.segmentsLayerGroup = L.layerGroup().addTo(map);
   state.routeLayerGroup = L.layerGroup().addTo(map);
   state.tempLayerGroup = L.layerGroup().addTo(map);
+  state.gpxLayerGroup = L.layerGroup().addTo(map);
+  state.heatmapLayerGroup = L.layerGroup().addTo(map);
 }
 
 // Bind UI event listeners
 function setupEventListeners() {
+  document.getElementById("btn-load-heatmap").addEventListener("click", () => loadHeatmap());
+  const heatmapInput = document.getElementById("heatmap-file-input");
+  document.getElementById("btn-browse-heatmap").addEventListener("click", () => heatmapInput.click());
+  heatmapInput.addEventListener("change", async () => {
+    const files = Array.from(heatmapInput.files);
+    if (files.length) await loadHeatmap(files);
+    heatmapInput.value = "";
+  });
+  document.getElementById("heatmap-visible").addEventListener("change", renderHeatmap);
+  document.getElementById("btn-zoom-heatmap").addEventListener("click", () => {
+    if (state.heatmapBounds) map.fitBounds(state.heatmapBounds, { padding: [35, 35], maxZoom: 16 });
+  });
+  document.getElementById("btn-clear-heatmap").addEventListener("click", () => {
+    state.heatmapLayerGroup.clearLayers();
+    state.heatmapData = null;
+    state.heatmapBounds = null;
+    document.getElementById("heatmap-details").classList.add("hidden");
+    document.getElementById("heatmap-status").textContent = "Heatmap cleared. Load GPX files to build it again.";
+  });
+  const gpxInput = document.getElementById("gpx-file-input");
+  document.getElementById("btn-browse-gpx").addEventListener("click", () => gpxInput.click());
+  document.getElementById("btn-refresh-gpx").addEventListener("click", loadDownloadedGpx);
+  document.getElementById("downloaded-gpx-select").addEventListener("change", (event) => {
+    document.getElementById("btn-open-downloaded-gpx").disabled = !event.target.value;
+  });
+  document.getElementById("btn-open-downloaded-gpx").addEventListener("click", () => {
+    const name = document.getElementById("downloaded-gpx-select").value;
+    if (name) openGpx(name);
+  });
+  gpxInput.addEventListener("change", async () => {
+    const file = gpxInput.files[0];
+    if (file) await openGpx(file.name, file);
+    gpxInput.value = "";
+  });
+  document.getElementById("btn-zoom-gpx").addEventListener("click", () => {
+    if (state.gpxBounds) map.fitBounds(state.gpxBounds, { padding: [35, 35], maxZoom: 16 });
+  });
+  document.getElementById("btn-clear-gpx").addEventListener("click", () => {
+    state.gpxLayerGroup.clearLayers();
+    state.gpxBounds = null;
+    document.getElementById("gpx-details").classList.add("hidden");
+    document.getElementById("gpx-open-status").textContent = "Track cleared. Open another GPX file to view it.";
+  });
   const citySearchInput = document.getElementById("city-search-input");
   const citySearchBtn = document.getElementById("city-search-btn");
   const searchResults = document.getElementById("search-results");
@@ -115,6 +171,243 @@ function setupEventListeners() {
 
   document.getElementById("btn-download-gpx").addEventListener("click", downloadGPX);
   document.getElementById("btn-download-svg").addEventListener("click", downloadSVG);
+  document.getElementById("elevation-online").addEventListener("change", invalidateRoute);
+  document.getElementById("gradient-colours").addEventListener("change", () => {
+    if (state.routeLegs.length) renderRoute(state.routeLegs);
+  });
+}
+
+async function loadDownloadedGpx() {
+  const select = document.getElementById("downloaded-gpx-select");
+  const previous = select.value;
+  const refresh = document.getElementById("btn-refresh-gpx");
+  refresh.disabled = true;
+  try {
+    const response = await fetch("/api/gpx/files", { cache: "no-store" });
+    if (!response.ok) throw new Error("Could not load downloaded GPX files.");
+    const files = await response.json();
+    select.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = files.length ? "Select a downloaded GPX..." : "No downloaded GPX files yet";
+    select.appendChild(placeholder);
+    for (const name of files) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      select.appendChild(option);
+    }
+    if (files.includes(previous)) select.value = previous;
+  } catch (error) {
+    select.replaceChildren();
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "Downloaded files unavailable";
+    select.appendChild(option);
+    document.getElementById("gpx-open-status").textContent = `${error.message} You can still browse your computer.`;
+  } finally {
+    refresh.disabled = false;
+    document.getElementById("btn-open-downloaded-gpx").disabled = !select.value;
+  }
+}
+
+function calculateHeatmap(rides) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker("/js/heatmap.js");
+    worker.onmessage = (event) => {
+      worker.terminate();
+      if (event.data.error) reject(new Error(event.data.error));
+      else resolve(event.data.result);
+    };
+    worker.onerror = () => {
+      worker.terminate();
+      reject(new Error("Could not calculate the heatmap."));
+    };
+    worker.postMessage(rides);
+  });
+}
+
+async function loadHeatmap(localFiles) {
+  const controls = Array.from(document.querySelectorAll("#section-heatmap button, #section-heatmap input"));
+  const status = document.getElementById("heatmap-status");
+  controls.forEach((control) => (control.disabled = true));
+  setLoading(true, "Loading GPX files for your heatmap...");
+  try {
+    let files = localFiles;
+    if (!files) {
+      const response = await fetch("/api/gpx/files", { cache: "no-store" });
+      if (!response.ok) throw new Error("Could not load downloaded GPX files.");
+      files = await response.json();
+    }
+    if (!files.length) throw new Error("No downloaded GPX files yet. Download rides or choose GPX files from your computer.");
+    const rides = [],
+      skipped = [];
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const name = typeof file === "string" ? file : file.name;
+      status.textContent = `Reading ${i + 1} of ${files.length}: ${name}`;
+      document.getElementById("loading-text").textContent = `Reading GPX ${i + 1} of ${files.length}...`;
+      try {
+        if (!/\.gpx$/i.test(name)) throw new Error("Not a GPX file");
+        let xml;
+        if (typeof file !== "string") {
+          if (file.size > 20 * 1024 * 1024) throw new Error("File exceeds 20 MB");
+          xml = await file.text();
+        } else {
+          const response = await fetch(`/api/gpx/files/${encodeURIComponent(name)}`);
+          if (!response.ok) throw new Error((await response.json()).error || "File could not be read");
+          xml = await response.text();
+        }
+        const parsed = parseGpxFile(xml);
+        if (!parsed.paths.some((coords) => coords.length > 1)) throw new Error("No track or route lines");
+        rides.push({ paths: parsed.paths });
+      } catch (error) {
+        skipped.push(`${name}: ${error.message}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    if (!rides.length) throw new Error(`No usable GPX tracks found. ${skipped.join("; ")}`);
+    status.textContent = "Calculating ride frequency...";
+    document.getElementById("loading-text").textContent = "Calculating ride frequency...";
+    const data = await calculateHeatmap(rides);
+    if (!data.bands.length) throw new Error("No connected track stretches found in these GPX files.");
+    state.heatmapData = data;
+    document.getElementById("heatmap-visible").checked = true;
+    renderHeatmap();
+    map.fitBounds(state.heatmapBounds, { padding: [35, 35], maxZoom: 16 });
+    document.getElementById("heatmap-max-rides").textContent = `${data.maxRides} ride${data.maxRides === 1 ? "" : "s"}`;
+    document.querySelector(".heatmap-scale").style.background =
+      `linear-gradient(to right, ${GpxHeatmap.heatmapColor(1, data.maxRides)}, ${GpxHeatmap.heatmapColor(data.maxRides, data.maxRides)})`;
+    document.getElementById("heatmap-details").classList.remove("hidden");
+    status.textContent = `${data.usedFiles} GPX files combined. Most frequent stretch: ${data.maxRides} rides.${data.ignoredGaps ? ` ${data.ignoredGaps} large GPS gaps excluded.` : ""}${skipped.length ? ` ${skipped.length} files skipped. ${skipped.join("; ")}` : ""}`;
+  } catch (error) {
+    status.textContent = error.message;
+    showToast(error.message, true);
+  } finally {
+    setLoading(false);
+    controls.forEach((control) => (control.disabled = false));
+  }
+}
+
+function renderHeatmap() {
+  state.heatmapLayerGroup.clearLayers();
+  const data = state.heatmapData;
+  if (!data || !document.getElementById("heatmap-visible").checked) return;
+  const bounds = L.latLngBounds();
+  const renderer = L.canvas({ padding: 0.2 });
+  // Draw darker bands last, with full opacity so duplicate GPS points do not
+  // change intensity. This layer remains independent of the planner and GPX viewer.
+  for (const band of data.bands) {
+    for (const coords of band.paths) {
+      coords.forEach((coord) => bounds.extend(coord));
+      L.polyline(coords, { color: GpxHeatmap.heatmapColor(band.count, data.maxRides), weight: 5, opacity: 1, lineCap: "round", interactive: false, renderer }).addTo(
+        state.heatmapLayerGroup,
+      );
+    }
+  }
+  state.heatmapBounds = bounds;
+}
+
+function parseGpxFile(xml) {
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error("GPX files with DTDs or entities are not supported.");
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  if (doc.getElementsByTagName("parsererror").length || doc.documentElement.localName !== "gpx") {
+    throw new Error("This file is not valid GPX XML.");
+  }
+  const namespace = doc.documentElement.namespaceURI;
+  const elements = (name) => Array.from(doc.getElementsByTagNameNS(namespace || "", name));
+  const point = (element) => {
+    const coordinate = (name, maximum) => {
+      const value = element.getAttribute(name);
+      const number = typeof value === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim()) ? Number(value) : NaN;
+      if (!Number.isFinite(number) || Math.abs(number) > maximum) throw new Error("The GPX file contains an invalid coordinate.");
+      return number;
+    };
+    return [coordinate("lat", 90), coordinate("lon", 180)];
+  };
+  const paths = [];
+  for (const [container, child] of [
+    ["trkseg", "trkpt"],
+    ["rte", "rtept"],
+  ]) {
+    for (const segment of elements(container)) {
+      const coords = Array.from(segment.children)
+        .filter((el) => el.localName === child && el.namespaceURI === namespace)
+        .map(point);
+      if (coords.length) paths.push(coords);
+    }
+  }
+  const waypoints = elements("wpt").map(point);
+  const pointCount = paths.reduce((total, coords) => total + coords.length, waypoints.length);
+  if (!pointCount) throw new Error("No track, route, or waypoint coordinates were found in this GPX file.");
+  if (pointCount > 100000) throw new Error("Please choose a GPX file with 100,000 points or fewer.");
+  let distanceMeters = 0;
+  const radians = (value) => (value * Math.PI) / 180;
+  for (const coords of paths) {
+    for (let i = 1; i < coords.length; i++) {
+      const a = coords[i - 1],
+        b = coords[i];
+      const h = Math.sin(radians(b[0] - a[0]) / 2) ** 2 + Math.cos(radians(a[0])) * Math.cos(radians(b[0])) * Math.sin(radians(b[1] - a[1]) / 2) ** 2;
+      distanceMeters += 6371000 * 2 * Math.asin(Math.sqrt(Math.min(1, h)));
+    }
+  }
+  return { paths, waypoints, pointCount, distanceMeters };
+}
+
+async function openGpx(name, file) {
+  const status = document.getElementById("gpx-open-status");
+  const controls = Array.from(document.querySelectorAll("#section-gpx button, #section-gpx select, #gpx-file-input"));
+  controls.forEach((control) => (control.disabled = true));
+  status.textContent = `Opening ${name}...`;
+  setLoading(true, "Opening GPX track...");
+  try {
+    if (!/\.gpx$/i.test(name)) throw new Error("Please choose a .gpx file.");
+    if (file && file.size > 20 * 1024 * 1024) throw new Error("GPX files must be 20 MB or smaller.");
+    let xml;
+    if (file) xml = await file.text();
+    else {
+      const response = await fetch(`/api/gpx/files/${encodeURIComponent(name)}`);
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || "Could not open the GPX file.");
+      }
+      xml = await response.text();
+    }
+    const gpx = parseGpxFile(xml);
+    const bounds = L.latLngBounds();
+    state.gpxLayerGroup.clearLayers();
+    for (const coords of gpx.paths) {
+      coords.forEach((coord) => bounds.extend(coord));
+      L.polyline(coords, { color: "#c678dd", weight: 4, opacity: 0.9, interactive: false, renderer: L.canvas() }).addTo(state.gpxLayerGroup);
+    }
+    for (const coord of gpx.waypoints) {
+      bounds.extend(coord);
+      L.circleMarker(coord, { color: "#c678dd", radius: 5, interactive: false }).addTo(state.gpxLayerGroup);
+    }
+    const trackPoints = gpx.paths.flat();
+    if (trackPoints.length) {
+      for (const [coord, label, color] of [
+        [trackPoints[0], "GPX start", "#98c379"],
+        [trackPoints.at(-1), "GPX end", "#e06c75"],
+      ]) {
+        L.circleMarker(coord, { radius: 6, color, fillOpacity: 1, bubblingMouseEvents: false }).bindTooltip(label).addTo(state.gpxLayerGroup);
+      }
+    }
+    state.gpxBounds = bounds;
+    map.fitBounds(bounds, { padding: [35, 35], maxZoom: 16 });
+    document.getElementById("gpx-file-name").textContent = name;
+    document.getElementById("gpx-summary").textContent =
+      `${(gpx.distanceMeters / 1000).toFixed(2)} km · ${gpx.pointCount.toLocaleString()} points · ${gpx.paths.length} track / route section${gpx.paths.length === 1 ? "" : "s"}`;
+    document.getElementById("gpx-details").classList.remove("hidden");
+    status.textContent = trackPoints.length ? "GPX shown in purple. Green marks the start; red marks the end." : "GPX waypoints shown in purple.";
+  } catch (error) {
+    status.textContent = error.message;
+    showToast(error.message, true);
+  } finally {
+    setLoading(false);
+    controls.forEach((control) => (control.disabled = false));
+    document.getElementById("btn-open-downloaded-gpx").disabled = !document.getElementById("downloaded-gpx-select").value;
+  }
 }
 
 async function loadCachedCities() {
@@ -251,6 +544,10 @@ async function selectCity(city, fromCache = false) {
     state.ways = data.ways;
     state.segments = [];
     state.routeLegs = [];
+    if (state.elevationMarker) {
+      state.elevationMarker.remove();
+      state.elevationMarker = null;
+    }
 
     // Reset layers
     state.roadsLayerGroup.clearLayers();
@@ -737,6 +1034,7 @@ async function generateRoute() {
         endNode: seg.endNode,
       })),
       restDistanceMeters: restMeters,
+      elevationOnline: document.getElementById("elevation-online").checked,
     };
 
     const res = await fetch("/api/planner/route", {
@@ -753,6 +1051,7 @@ async function generateRoute() {
     state.routeLegs = data.legs;
 
     renderRoute(data.legs);
+    renderElevation(data);
 
     document.getElementById("stat-total-dist").textContent = `${(data.totalDistance / 1000).toFixed(2)} km`;
     document.getElementById("stat-segment-dist").textContent = `${(data.totalSegmentDistance / 1000).toFixed(2)} km`;
@@ -775,6 +1074,7 @@ function renderRoute(legs) {
 
   const bounds = L.latLngBounds();
   let segmentIndex = 1;
+  const gradientColours = document.getElementById("gradient-colours").checked;
 
   legs.forEach((leg) => {
     const isSegment = leg.type === "segment";
@@ -791,6 +1091,24 @@ function renderRoute(legs) {
     })
       .bindTooltip(isSegment ? `<b>Segment effort:</b> ${escapeHtml(leg.name)}` : `<b>Rest section:</b> ${(leg.distance / 1000).toFixed(2)} km`, { sticky: true })
       .addTo(state.routeLayerGroup);
+
+    if (gradientColours && leg.elevationProfile) {
+      for (let i = 1; i < leg.elevationProfile.length; i++) {
+        const a = leg.elevationProfile[i - 1],
+          b = leg.elevationProfile[i];
+        if (!Number.isFinite(a.elevationMeters) || !Number.isFinite(b.elevationMeters) || !Number.isFinite(b.gradePercent) || a.source !== b.source) continue;
+        const color = b.gradePercent > 6 ? "#e06c75" : b.gradePercent >= 3 ? "#e5c07b" : b.gradePercent < -3 ? "#56b6c2" : "#98c379";
+        L.polyline(
+          [
+            [a.lat, a.lon],
+            [b.lat, b.lon],
+          ],
+          { color, weight: 6, opacity: 1 },
+        )
+          .bindTooltip(`${escapeHtml(leg.name)} · ${b.gradePercent.toFixed(1)}% sustained gradient`, { sticky: true })
+          .addTo(state.routeLayerGroup);
+      }
+    }
 
     if (isSegment) {
       const startCoord = leg.coords[0];
@@ -823,6 +1141,109 @@ function renderRoute(legs) {
   });
 
   map.fitBounds(bounds, { padding: [50, 50] });
+}
+
+function renderElevation(data) {
+  const summary = data.elevation || {};
+  const metres = (value) => (Number.isFinite(value) ? `${Math.round(value)} m${summary.partial ? "*" : ""}` : "—");
+  document.getElementById("stat-ascent").textContent = metres(summary.ascentMeters);
+  document.getElementById("stat-descent").textContent = metres(summary.descentMeters);
+  document.getElementById("stat-recovery-ascent").textContent = metres(summary.recoveryAscentMeters);
+  document.getElementById("stat-elevation-coverage").textContent = `${summary.coveragePercent || 0}%`;
+  const status = [];
+  if (summary.available) {
+    status.push(`${summary.recordedPoints} samples from your rides; ${summary.terrainPoints} terrain samples.`);
+    if (summary.partial) status.push(`Partial climbing totals: comparable elevation covers ${summary.comparablePercent}% of the route. Source changes are excluded.`);
+  } else status.push("No elevation found for this route. Enable Open Topo Data to fill uncovered streets.");
+  status.push(...(summary.warnings || []));
+  document.getElementById("elevation-status").textContent = status.join(" ");
+  const list = document.getElementById("elevation-legs");
+  list.replaceChildren();
+  data.legs.forEach((leg) => {
+    const stats = leg.elevationStats;
+    if (!stats) return;
+    const row = document.createElement("div");
+    row.className = "elevation-leg";
+    const title = document.createElement("strong");
+    title.textContent = leg.type === "rest" ? "Recovery" : leg.name;
+    const details = document.createElement("span");
+    details.textContent = Number.isFinite(stats.ascentMeters)
+      ? `${stats.ascentMeters} m ascent${stats.partial ? " (partial)" : ""} · ${stats.coveragePercent}% covered${Number.isFinite(stats.steepestClimbPercent) ? ` · steepest ~${stats.steepestClimbPercent}%` : ""}`
+      : "Elevation unavailable";
+    row.append(title, details);
+    list.appendChild(row);
+  });
+  const container = document.getElementById("elevation-chart-container");
+  container.classList.toggle("hidden", !summary.available);
+  const svg = document.getElementById("elevation-chart");
+  svg.replaceChildren();
+  svg.onpointermove = null;
+  const points = data.legs.flatMap((leg) => leg.elevationProfile || []);
+  const known = points.filter((p) => Number.isFinite(p.elevationMeters));
+  if (!known.length) return;
+  const low = Math.min(...known.map((p) => p.elevationMeters));
+  const high = Math.max(...known.map((p) => p.elevationMeters));
+  const total = points.at(-1).distanceMeters || 1;
+  const x = (p) => 42 + (p.distanceMeters / total) * 308;
+  const y = (p) => 142 - ((p.elevationMeters - low) / Math.max(10, high - low)) * 120;
+  function element(tag, attributes, text) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, value));
+    if (text !== undefined) node.textContent = text;
+    svg.appendChild(node);
+    return node;
+  }
+  element("line", { x1: 42, y1: 142, x2: 350, y2: 142, stroke: "#7f848e" });
+  element("text", { x: 2, y: 26 }, `${Math.round(Math.max(high, low + 10))} m`);
+  element("text", { x: 2, y: 145 }, `${Math.round(low)} m`);
+  element("text", { x: 42, y: 164 }, "0 km");
+  element("text", { x: 350, y: 164, "text-anchor": "end" }, `${(total / 1000).toFixed(1)} km`);
+  data.legs.forEach((leg) => {
+    let run = [];
+    const flush = () => {
+      if (run.length > 1)
+        element("polyline", {
+          points: run.map((p) => `${x(p).toFixed(2)},${y(p).toFixed(2)}`).join(" "),
+          fill: "none",
+          stroke: leg.type === "segment" ? "#fc4c02" : "#2196f3",
+          "stroke-width": 2.5,
+          "stroke-linejoin": "round",
+        });
+      else if (run.length === 1) element("circle", { cx: x(run[0]), cy: y(run[0]), r: 2, fill: leg.type === "segment" ? "#fc4c02" : "#2196f3" });
+      run = [];
+    };
+    for (const point of leg.elevationProfile || []) {
+      if (!Number.isFinite(point.elevationMeters) || (run.length && run.at(-1).source !== point.source)) flush();
+      if (Number.isFinite(point.elevationMeters)) run.push(point);
+    }
+    flush();
+  });
+  const cursor = element("line", { x1: 42, x2: 42, y1: 15, y2: 142, stroke: "#abb2bf", "stroke-dasharray": "3 3" });
+  const slider = document.getElementById("elevation-cursor");
+  slider.max = points.length - 1;
+  slider.value = 0;
+  function inspect(index) {
+    const point = points[index];
+    cursor.setAttribute("x1", x(point));
+    cursor.setAttribute("x2", x(point));
+    const source = point.source === "recorded-gpx" ? `recorded ride${point.rideCount > 1 ? `s (${point.rideCount})` : ""}` : "SRTM terrain";
+    const height = Number.isFinite(point.elevationMeters) ? `${Math.round(point.elevationMeters)} m · ${source}` : "elevation unknown";
+    document.getElementById("elevation-hover").textContent =
+      `${(point.distanceMeters / 1000).toFixed(2)} km · ${height}${Number.isFinite(point.gradePercent) ? ` · ~${point.gradePercent}%` : ""}`;
+    if (!state.elevationMarker)
+      state.elevationMarker = L.circleMarker([point.lat, point.lon], { radius: 7, color: "#fff", weight: 2, fillColor: "#282c34", fillOpacity: 1 }).addTo(map);
+    else state.elevationMarker.setLatLng([point.lat, point.lon]);
+  }
+  slider.oninput = () => inspect(Number(slider.value));
+  svg.onpointermove = (event) => {
+    const bounds = svg.getBoundingClientRect();
+    const distance = Math.max(0, Math.min(total, ((((event.clientX - bounds.left) / bounds.width) * 360 - 42) / 308) * total));
+    let nearest = 0;
+    for (let i = 1; i < points.length; i++) if (Math.abs(points[i].distanceMeters - distance) < Math.abs(points[nearest].distanceMeters - distance)) nearest = i;
+    slider.value = nearest;
+    inspect(nearest);
+  };
+  inspect(0);
 }
 
 // Download the GPX File

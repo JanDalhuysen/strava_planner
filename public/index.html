@@ -36,6 +36,50 @@
           </div>
         </header>
 
+        <section class="sidebar-section" id="section-gpx">
+          <h2 class="section-title"><i data-lucide="folder-open"></i> Open GPX</h2>
+          <div class="cached-city-picker gpx-picker">
+            <label for="downloaded-gpx-select">Downloaded activities · ride_exports</label>
+            <select id="downloaded-gpx-select">
+              <option value="">Loading downloaded files...</option>
+            </select>
+          </div>
+          <div class="gpx-actions">
+            <button id="btn-open-downloaded-gpx" class="btn btn-small btn-secondary" disabled>Open selected</button>
+            <button id="btn-refresh-gpx" class="btn btn-small btn-secondary" title="Refresh downloaded files"><i data-lucide="refresh-cw"></i> Refresh</button>
+          </div>
+          <button id="btn-browse-gpx" class="btn btn-outline btn-block"><i data-lucide="file-up"></i> Browse computer...</button>
+          <input id="gpx-file-input" class="hidden" type="file" accept=".gpx,application/gpx+xml" aria-label="Choose a GPX file from your computer" />
+          <p id="gpx-open-status" class="elevation-help" aria-live="polite">Open a track or route to view it on the map.</p>
+          <div id="gpx-details" class="status-card hidden">
+            <strong id="gpx-file-name" class="gpx-file-name"></strong>
+            <p id="gpx-summary" class="elevation-help"></p>
+            <div class="gpx-actions">
+              <button id="btn-zoom-gpx" class="btn btn-small btn-secondary">Zoom to track</button>
+              <button id="btn-clear-gpx" class="btn btn-small btn-secondary">Clear track</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="sidebar-section" id="section-heatmap">
+          <h2 class="section-title"><i data-lucide="flame"></i> Personal Heatmap</h2>
+          <button id="btn-load-heatmap" class="btn btn-outline btn-block">Load all downloaded GPX</button>
+          <button id="btn-browse-heatmap" class="btn btn-small btn-secondary">Choose GPX files...</button>
+          <input id="heatmap-file-input" class="hidden" type="file" accept=".gpx,application/gpx+xml" multiple aria-label="Choose GPX files for your heatmap" />
+          <p id="heatmap-status" class="elevation-help" aria-live="polite">See where you ride most. Darker lines mean more rides.</p>
+          <div id="heatmap-details" class="hidden">
+            <div class="heatmap-legend" aria-label="Ride frequency from light to dark">
+              <span>1 ride</span><span class="heatmap-scale"></span><span id="heatmap-max-rides"></span>
+            </div>
+            <label class="elevation-option"><input id="heatmap-visible" type="checkbox" checked /><span>Show heatmap</span></label>
+            <div class="gpx-actions">
+              <button id="btn-zoom-heatmap" class="btn btn-small btn-secondary">Zoom to heatmap</button>
+              <button id="btn-clear-heatmap" class="btn btn-small btn-secondary">Clear heatmap</button>
+            </div>
+            <p class="elevation-help">Each file counts once per stretch. Frequency is estimated from GPS tracks; nearby roads can overlap.</p>
+          </div>
+        </section>
+
         <!-- Step 1: City Search -->
         <section class="sidebar-section" id="section-city">
           <h2 class="section-title"><span class="badge">1</span> Find Your City</h2>
@@ -111,6 +155,12 @@
             </div>
           </div>
 
+          <label class="elevation-option">
+            <input type="checkbox" id="elevation-online" />
+            <span>Fill elevation gaps with Open Topo Data</span>
+          </label>
+          <p class="elevation-help">Recorded rides and cached terrain work offline. Enabling this sends uncovered route coordinates to Open Topo Data.</p>
+
           <button id="btn-generate-route" class="btn btn-primary btn-block"><i data-lucide="sparkles"></i> Generate Rest Route</button>
         </section>
 
@@ -135,6 +185,32 @@
               <span class="stat-title">Rest Intervals</span>
               <span class="stat-value" id="stat-rest-count">0</span>
             </div>
+          </div>
+
+          <div class="elevation-results">
+            <h3 class="container-subtitle">Elevation</h3>
+            <div class="results-grid">
+              <div class="stat-card"><span class="stat-title">Ascent</span><span class="stat-value" id="stat-ascent">—</span></div>
+              <div class="stat-card"><span class="stat-title">Descent</span><span class="stat-value" id="stat-descent">—</span></div>
+              <div class="stat-card"><span class="stat-title">Recovery Ascent</span><span class="stat-value text-blue" id="stat-recovery-ascent">—</span></div>
+              <div class="stat-card"><span class="stat-title">Elevation Coverage</span><span class="stat-value" id="stat-elevation-coverage">—</span></div>
+            </div>
+            <p id="elevation-status" class="elevation-help" aria-live="polite"></p>
+            <div id="elevation-chart-container" class="hidden">
+              <svg id="elevation-chart" viewBox="0 0 360 170" role="img" aria-label="Route elevation profile: orange efforts, blue recovery"></svg>
+              <div class="elevation-legend"><span class="effort-key">Effort</span><span class="recovery-key">Recovery</span><span>Gaps = unknown or source change</span></div>
+              <label class="elevation-help" for="elevation-cursor">Explore the profile (slider or chart)</label>
+              <input id="elevation-cursor" type="range" min="0" max="1" value="0" step="1" />
+              <p id="elevation-hover" class="elevation-readout" aria-live="polite"></p>
+              <label class="elevation-option"><input id="gradient-colours" type="checkbox" /><span>Colour map by sustained gradient</span></label>
+              <p class="elevation-help">Green: downhill / flat · amber: 3–6% · red: above 6%. Unmeasured sections keep effort/recovery colours.</p>
+            </div>
+            <div id="elevation-legs" class="elevation-leg-list"></div>
+            <p class="elevation-attribution">
+              Terrain: <a href="https://www.opentopodata.org/" target="_blank" rel="noopener">Open Topo Data</a> /
+              <a href="https://www.earthdata.nasa.gov/data/instruments/srtm" target="_blank" rel="noopener">SRTM</a>. Recorded heights: your Strava GPX exports. All heights and
+              gradients are estimates.
+            </p>
           </div>
 
           <div class="action-buttons">
@@ -165,6 +241,7 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
     <!-- App JS -->
+    <script src="js/heatmap.js"></script>
     <script src="js/app.js"></script>
   </body>
 </html>

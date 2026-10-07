@@ -72,6 +72,8 @@ test("bad coordinates, nodes, distances and exports return JSON validation error
     ["/api/planner/path", { cityKey, startNode: { id: "virtual_0.0_0.0", isVirtual: true }, endNodeId: 2 }],
     ["/api/planner/route", { cityKey, segments: [{ name: "Test", startNodeId: 1, endNodeId: 2 }], restDistanceMeters: -1 }],
     ["/api/exports/gpx", { legs: [{ coords: [["bad", 0]] }] }],
+    ["/api/exports/gpx", { legs: [{ coords: [[0, 0]], elevationProfile: [{ lat: 0, lon: 0, elevationMeters: "bad" }] }] }],
+    ["/api/planner/route", { cityKey, segments: [{ name: "Test", startNodeId: 1, endNodeId: 2 }], restDistanceMeters: 0, elevationOnline: "yes" }],
     ["/api/exports/svg", { cityKey, width: "<script>" }],
     ["/api/segments", {}],
   ]) {

@@ -41,4 +41,21 @@ function validLegs(legs, requirePath = false) {
   );
 }
 
-module.exports = { validCityKey, validCoordinate, validNodeId, validNode, validLegs };
+function validElevationProfiles(legs) {
+  return legs.every((leg) => {
+    const points = leg.elevationProfile;
+    if (points === undefined) return true;
+    if (!Array.isArray(points) || !points.length || points.length > 50000) return false;
+    if (
+      !points.every(
+        (p) => p && validCoordinate(p.lat, p.lon) && (p.elevationMeters === null || (Number.isFinite(p.elevationMeters) && p.elevationMeters >= -500 && p.elevationMeters <= 9000)),
+      )
+    )
+      return false;
+    const first = points[0],
+      last = points.at(-1);
+    return first.lat === leg.coords[0][0] && first.lon === leg.coords[0][1] && last.lat === leg.coords.at(-1)[0] && last.lon === leg.coords.at(-1)[1];
+  });
+}
+
+module.exports = { validCityKey, validCoordinate, validNodeId, validNode, validLegs, validElevationProfiles };

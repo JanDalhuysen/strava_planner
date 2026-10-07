@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { Graph } = require("../services/graph");
 const { buildSegmentPaths, stitchRoute } = require("../services/routing");
+const { elevationService } = require("../services/elevation");
 const { cacheKeyFor } = require("../services/overpass");
 const { validCityKey, validCoordinate, validNodeId, validNode } = require("../services/validation");
 
@@ -89,7 +90,7 @@ router.post("/path", (req, res) => {
 });
 
 router.post("/route", async (req, res) => {
-  const { cityKey, segments, restDistanceMeters } = req.body || {};
+  const { cityKey, segments, restDistanceMeters, elevationOnline = false } = req.body || {};
 
   if (
     !validCityKey(cityKey) ||
@@ -97,6 +98,7 @@ router.post("/route", async (req, res) => {
     !segments.length ||
     !Number.isFinite(restDistanceMeters) ||
     restDistanceMeters < 0 ||
+    typeof elevationOnline !== "boolean" ||
     !segments.every(
       (seg) =>
         seg &&
@@ -128,6 +130,17 @@ router.post("/route", async (req, res) => {
     const { segmentPaths, segmentEdges } = await buildSegmentPaths(graph, segments, overlay);
 
     const legs = stitchRoute(graph, segmentPaths, restDistanceMeters, segmentEdges, overlay);
+    let elevation;
+    try {
+      elevation = await elevationService.enrich(legs, cityKey, overlay, elevationOnline);
+    } catch (error) {
+      console.error("[planner/elevation]", error.message);
+      for (const leg of legs) {
+        delete leg.elevationProfile;
+        delete leg.elevationStats;
+      }
+      elevation = { available: false, warnings: ["Elevation is unavailable. Your route can still be used and exported."] };
+    }
 
     const totalDistance = legs.reduce((sum, leg) => sum + leg.distance, 0);
     const totalSegmentDistance = legs.filter((l) => l.type === "segment").reduce((sum, leg) => sum + leg.distance, 0);
@@ -138,6 +151,7 @@ router.post("/route", async (req, res) => {
       totalDistance,
       totalSegmentDistance,
       totalRestDistance,
+      elevation,
     });
   } catch (error) {
     console.error("[planner/route]", error);

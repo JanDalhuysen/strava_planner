@@ -17,6 +17,7 @@ app.use("/api/cities", require("./routes/cities"));
 app.use("/api/segments", require("./routes/segments"));
 app.use("/api/planner", require("./routes/planner"));
 app.use("/api/exports", require("./routes/exports"));
+app.use("/api/gpx", require("./routes/gpx"));
 
 // Keep API failures JSON-shaped, including malformed request bodies.
 app.use((err, req, res, next) => {
