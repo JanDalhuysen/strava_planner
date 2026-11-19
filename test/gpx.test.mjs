@@ -159,6 +159,114 @@ test("downloaded GPX browsing and local file picker", async (t) => {
       assert.equal(await page.locator("#gpx-file-name").textContent(), "valid.gpx");
       assert.equal(await page.evaluate(() => window.testLayers[4].layers.length), 4);
     });
+    await t.test("previews and downloads a crop with original timestamps, sensors and extensions", async () => {
+      const sensorXml = `<?xml version="1.0"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1" xmlns:t="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xmlns:x="urn:test"><metadata><time>2026-10-15T07:00:00Z</time><bounds minlat="0" minlon="0" maxlat="1" maxlon="1"/></metadata><trk><name>Run &amp; walk</name><type>running</type><trkseg>${Array.from({ length: 6 }, (_, i) => `<trkpt lat="0" lon="${i / 1000}"><ele>${100 + i}</ele><time>2026-10-15T07:00:0${i}Z</time><extensions><t:TrackPointExtension><t:hr>${120 + i}</t:hr><t:cad>80</t:cad></t:TrackPointExtension><x:custom>${i}</x:custom></extensions></trkpt>`).join("")}</trkseg></trk></gpx>`;
+      await page.setInputFiles("#gpx-file-input", { name: "sensor-run.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(sensorXml) });
+      await page.waitForFunction(() => document.getElementById("gpx-file-name").textContent === "sensor-run.gpx");
+      assert.equal(await page.locator("#gpx-crop").isVisible(), true);
+      await page.fill("#gpx-crop-start-number", "2");
+      await page.fill("#gpx-crop-end-number", "5");
+      assert.equal(await page.inputValue("#gpx-crop-start"), "2");
+      assert.equal(await page.inputValue("#gpx-crop-end"), "5");
+      assert.match(await page.locator("#gpx-crop-summary").textContent(), /Keep 4 \/ 6 points/);
+      assert.match(await page.locator("#gpx-crop-start-time").textContent(), /07:00:01 UTC/);
+      assert.deepEqual(await page.evaluate(() => state.gpxLayerGroup.layers.find((layer) => layer.options.weight === 4).coords), [
+        [0, 0.001],
+        [0, 0.002],
+        [0, 0.003],
+        [0, 0.004],
+      ]);
+      assert.equal(await page.evaluate(() => state.openedGpx.points.length), 6);
+      const downloading = page.waitForEvent("download");
+      await page.click("#btn-save-gpx-crop");
+      const download = await downloading;
+      assert.equal(download.suggestedFilename(), "sensor-run_cropped.gpx");
+      const saved = await readFile(await download.path(), "utf8");
+      const result = await page.evaluate(
+        ({ saved, original }) => {
+          const doc = parseGpxFile(saved).doc,
+            before = parseGpxFile(original).doc;
+          const points = GpxCrop.points(doc),
+            originalPoints = GpxCrop.points(before).slice(1, 5);
+          return {
+            equal: points.every((p, i) => p.isEqualNode(originalPoints[i])),
+            count: points.length,
+            metadataTime: doc.getElementsByTagNameNS(doc.documentElement.namespaceURI, "metadata")[0].textContent,
+            bounds: doc.getElementsByTagNameNS(doc.documentElement.namespaceURI, "bounds").length,
+            name: doc.getElementsByTagNameNS(doc.documentElement.namespaceURI, "name")[0].textContent,
+          };
+        },
+        { saved, original: sensorXml },
+      );
+      assert.equal(result.equal, true);
+      assert.equal(result.count, 4);
+      assert.equal(result.metadataTime, "2026-10-15T07:00:01Z");
+      assert.equal(result.bounds, 0);
+      assert.equal(result.name, "Run & walk");
+      await page.click("#btn-reset-gpx-crop");
+      assert.match(await page.locator("#gpx-crop-summary").textContent(), /Keep 6 \/ 6 points/);
+      await page.fill("#gpx-crop-start-number", "99");
+      assert.equal(await page.inputValue("#gpx-crop-start-number"), "5");
+      await page.click("#btn-clear-gpx");
+      assert.equal(await page.evaluate(() => state.openedGpx), null);
+      await page.setInputFiles("#gpx-file-input", { name: "valid.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(xml) });
+      await page.waitForFunction(() => document.getElementById("gpx-file-name").textContent === "valid.gpx");
+      assert.equal(await page.inputValue("#gpx-crop-start"), "1");
+      assert.equal(await page.inputValue("#gpx-crop-end"), "4");
+    });
+    await t.test("crops prefixed tracks/routes, removes empty sections, and never bridges gaps", async () => {
+      const result = await page.evaluate(() => {
+        const xml =
+          '<g:gpx xmlns:g="http://www.topografix.com/GPX/1/1"><g:wpt lat="1" lon="1"/><g:trk><g:trkseg><g:trkpt lat="0" lon="0"/><g:trkpt lat="0" lon="0.001"/></g:trkseg><g:trkseg><g:trkpt lat="1" lon="1"/><g:trkpt lat="1" lon="1.001"/></g:trkseg></g:trk><g:trk><g:trkseg><g:trkpt lat="2" lon="2"/><g:trkpt lat="2" lon="2.001"/></g:trkseg></g:trk><g:rte><g:rtept lat="3" lon="3"/><g:rtept lat="3" lon="3.001"/></g:rte></g:gpx>';
+        const original = parseGpxFile(xml);
+        const cropped = parseGpxFile(GpxCrop.crop(original.doc, 2, 4));
+        const routeOnly = parseGpxFile(GpxCrop.crop(original.doc, 6, 7));
+        const invalid = [
+          [-1, 4],
+          [3, 3],
+          [4, 3],
+          [0, 8],
+          [0.5, 4],
+        ].every(([a, b]) => {
+          try {
+            GpxCrop.crop(original.doc, a, b);
+            return false;
+          } catch {
+            return true;
+          }
+        });
+        return {
+          paths: cropped.paths,
+          waypoints: cropped.waypoints,
+          originalPoints: original.pointCount,
+          routePaths: routeOnly.paths,
+          routeTracks: routeOnly.doc.getElementsByTagNameNS(routeOnly.doc.documentElement.namespaceURI, "trk").length,
+          invalid,
+        };
+      });
+      assert.deepEqual(result.paths, [
+        [
+          [1, 1],
+          [1, 1.001],
+        ],
+        [[2, 2]],
+      ]);
+      assert.deepEqual(result.waypoints, [[1, 1]]);
+      assert.equal(result.originalPoints, 9);
+      assert.deepEqual(result.routePaths, [
+        [
+          [3, 3],
+          [3, 3.001],
+        ],
+      ]);
+      assert.equal(result.routeTracks, 0);
+      assert.equal(result.invalid, true);
+      await page.setInputFiles("#gpx-file-input", { name: "waypoint.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from('<gpx><wpt lat="0" lon="0"/></gpx>') });
+      await page.waitForFunction(() => document.getElementById("gpx-file-name").textContent === "waypoint.gpx");
+      assert.equal(await page.locator("#gpx-crop").isVisible(), false);
+      await page.setInputFiles("#gpx-file-input", { name: "valid.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(xml) });
+      await page.waitForFunction(() => document.getElementById("gpx-file-name").textContent === "valid.gpx");
+    });
     await t.test("loads every downloaded GPX into the heatmap and reports invalid files", async () => {
       await writeFile(path.join(directory, "second.gpx"), xml);
       await writeFile(path.join(directory, "invalid.gpx"), "<html>not GPX</html>");

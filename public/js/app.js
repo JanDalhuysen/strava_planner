@@ -24,6 +24,9 @@ const state = {
   tempLayerGroup: null,
   gpxLayerGroup: null,
   gpxBounds: null,
+  openedGpx: null,
+  gpxCropStart: 0,
+  gpxCropEnd: 0,
   heatmapLayerGroup: null,
   heatmapData: null,
   heatmapBounds: null,
@@ -128,9 +131,33 @@ function setupEventListeners() {
   document.getElementById("btn-clear-gpx").addEventListener("click", () => {
     state.gpxLayerGroup.clearLayers();
     state.gpxBounds = null;
+    state.openedGpx = null;
     document.getElementById("gpx-details").classList.add("hidden");
     document.getElementById("gpx-open-status").textContent = "Track cleared. Open another GPX file to view it.";
   });
+  for (const edge of ["start", "end"]) {
+    for (const suffix of ["", "-number"]) {
+      document.getElementById(`gpx-crop-${edge}${suffix}`).addEventListener("input", (event) => {
+        if (!state.openedGpx || event.target.value === "") return;
+        const count = state.openedGpx.points.length;
+        const value = Number(event.target.value) - 1;
+        if (!Number.isInteger(value)) return;
+        if (edge === "start") state.gpxCropStart = Math.max(0, Math.min(state.gpxCropEnd - 1, value));
+        else state.gpxCropEnd = Math.min(count - 1, Math.max(state.gpxCropStart + 1, value));
+        updateGpxCrop();
+      });
+      document.getElementById(`gpx-crop-${edge}${suffix}`).addEventListener("change", () => {
+        if (state.openedGpx) updateGpxCrop();
+      });
+    }
+  }
+  document.getElementById("btn-reset-gpx-crop").addEventListener("click", () => {
+    if (!state.openedGpx) return;
+    state.gpxCropStart = 0;
+    state.gpxCropEnd = state.openedGpx.points.length - 1;
+    updateGpxCrop();
+  });
+  document.getElementById("btn-save-gpx-crop").addEventListener("click", saveGpxCrop);
   const citySearchInput = document.getElementById("city-search-input");
   const citySearchBtn = document.getElementById("city-search-btn");
   const searchResults = document.getElementById("search-results");
@@ -341,6 +368,10 @@ function parseGpxFile(xml) {
   const pointCount = paths.reduce((total, coords) => total + coords.length, waypoints.length);
   if (!pointCount) throw new Error("No track, route, or waypoint coordinates were found in this GPX file.");
   if (pointCount > 100000) throw new Error("Please choose a GPX file with 100,000 points or fewer.");
+  return { paths, waypoints, pointCount, distanceMeters: gpxPathDistance(paths), doc };
+}
+
+function gpxPathDistance(paths) {
   let distanceMeters = 0;
   const radians = (value) => (value * Math.PI) / 180;
   for (const coords of paths) {
@@ -351,12 +382,99 @@ function parseGpxFile(xml) {
       distanceMeters += 6371000 * 2 * Math.asin(Math.sqrt(Math.min(1, h)));
     }
   }
-  return { paths, waypoints, pointCount, distanceMeters };
+  return distanceMeters;
+}
+
+function drawOpenedGpx(gpx, backgroundPaths = []) {
+  const bounds = L.latLngBounds();
+  state.gpxLayerGroup.clearLayers();
+  const renderer = L.canvas();
+  for (const coords of backgroundPaths) L.polyline(coords, { color: "#7f848e", weight: 2, opacity: 0.4, interactive: false, renderer }).addTo(state.gpxLayerGroup);
+  for (const coords of gpx.paths) {
+    coords.forEach((coord) => bounds.extend(coord));
+    L.polyline(coords, { color: "#c678dd", weight: 4, opacity: 0.9, interactive: false, renderer }).addTo(state.gpxLayerGroup);
+  }
+  for (const coord of gpx.waypoints) {
+    bounds.extend(coord);
+    L.circleMarker(coord, { color: "#c678dd", radius: 5, interactive: false }).addTo(state.gpxLayerGroup);
+  }
+  const first = gpx.paths.find((coords) => coords.length)?.[0];
+  const last = gpx.paths.at(-1)?.at(-1);
+  if (first)
+    for (const [coord, label, color] of [
+      [first, "GPX start", "#98c379"],
+      [last, "GPX end", "#e06c75"],
+    ]) {
+      L.circleMarker(coord, { radius: 6, color, fillOpacity: 1, bubblingMouseEvents: false }).bindTooltip(label).addTo(state.gpxLayerGroup);
+    }
+  state.gpxBounds = bounds;
+}
+
+function updateGpxCrop() {
+  const opened = state.openedGpx;
+  if (!opened || opened.points.length < 2) return;
+  const start = state.gpxCropStart,
+    end = state.gpxCropEnd;
+  for (const [edge, value, min, max] of [
+    ["start", start + 1, 1, end],
+    ["end", end + 1, start + 2, opened.points.length],
+  ]) {
+    for (const suffix of ["", "-number"]) {
+      const input = document.getElementById(`gpx-crop-${edge}${suffix}`);
+      input.min = min;
+      input.max = max;
+      input.value = value;
+    }
+  }
+  const ns = opened.gpx.doc.documentElement.namespaceURI;
+  const timeAt = (index) => {
+    const time = Array.from(opened.points[index].children).find((el) => el.namespaceURI === ns && el.localName === "time")?.textContent;
+    const parsed = time ? Date.parse(time) : NaN;
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+  const startTime = timeAt(start),
+    endTime = timeAt(end);
+  for (const [edge, time] of [
+    ["start", startTime],
+    ["end", endTime],
+  ]) {
+    document.getElementById(`gpx-crop-${edge}-time`).textContent = time === null ? "No timestamp" : new Date(time).toISOString().replace("T", " ").replace(".000Z", " UTC");
+  }
+  let offset = 0;
+  const paths = opened.gpx.paths.flatMap((coords) => {
+    const selected = coords.slice(Math.max(0, start - offset), Math.max(0, Math.min(coords.length, end + 1 - offset)));
+    offset += coords.length;
+    return selected.length ? [selected] : [];
+  });
+  const meters = gpxPathDistance(paths);
+  const duration = startTime !== null && endTime !== null && endTime >= startTime ? ` · ${((endTime - startTime) / 60000).toFixed(2)} min elapsed` : "";
+  document.getElementById("gpx-crop-summary").textContent =
+    `Keep ${(end - start + 1).toLocaleString()} / ${opened.points.length.toLocaleString()} points · ${(meters / 1000).toFixed(2)} km${duration}`;
+  const changed = start > 0 || end < opened.points.length - 1;
+  drawOpenedGpx({ paths, waypoints: opened.gpx.waypoints }, changed ? opened.gpx.paths : []);
+}
+
+function saveGpxCrop() {
+  if (!state.openedGpx) return;
+  try {
+    const xml = GpxCrop.crop(state.openedGpx.gpx.doc, state.gpxCropStart, state.gpxCropEnd);
+    const url = URL.createObjectURL(new Blob([xml], { type: "application/gpx+xml;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = state.openedGpx.name.replace(/\.gpx$/i, "") + "_cropped.gpx";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    document.getElementById("gpx-open-status").textContent = "Cropped GPX downloaded. The original file is unchanged.";
+  } catch (error) {
+    showToast(error.message, true);
+  }
 }
 
 async function openGpx(name, file) {
   const status = document.getElementById("gpx-open-status");
-  const controls = Array.from(document.querySelectorAll("#section-gpx button, #section-gpx select, #gpx-file-input"));
+  const controls = Array.from(document.querySelectorAll("#section-gpx button, #section-gpx select, #section-gpx input"));
   controls.forEach((control) => (control.disabled = true));
   status.textContent = `Opening ${name}...`;
   setLoading(true, "Opening GPX track...");
@@ -374,27 +492,14 @@ async function openGpx(name, file) {
       xml = await response.text();
     }
     const gpx = parseGpxFile(xml);
-    const bounds = L.latLngBounds();
-    state.gpxLayerGroup.clearLayers();
-    for (const coords of gpx.paths) {
-      coords.forEach((coord) => bounds.extend(coord));
-      L.polyline(coords, { color: "#c678dd", weight: 4, opacity: 0.9, interactive: false, renderer: L.canvas() }).addTo(state.gpxLayerGroup);
-    }
-    for (const coord of gpx.waypoints) {
-      bounds.extend(coord);
-      L.circleMarker(coord, { color: "#c678dd", radius: 5, interactive: false }).addTo(state.gpxLayerGroup);
-    }
+    state.openedGpx = { name, gpx, points: GpxCrop.points(gpx.doc) };
+    state.gpxCropStart = 0;
+    state.gpxCropEnd = state.openedGpx.points.length - 1;
+    document.getElementById("gpx-crop").classList.toggle("hidden", state.openedGpx.points.length < 2);
+    if (state.openedGpx.points.length >= 2) updateGpxCrop();
+    else drawOpenedGpx(gpx);
     const trackPoints = gpx.paths.flat();
-    if (trackPoints.length) {
-      for (const [coord, label, color] of [
-        [trackPoints[0], "GPX start", "#98c379"],
-        [trackPoints.at(-1), "GPX end", "#e06c75"],
-      ]) {
-        L.circleMarker(coord, { radius: 6, color, fillOpacity: 1, bubblingMouseEvents: false }).bindTooltip(label).addTo(state.gpxLayerGroup);
-      }
-    }
-    state.gpxBounds = bounds;
-    map.fitBounds(bounds, { padding: [35, 35], maxZoom: 16 });
+    map.fitBounds(state.gpxBounds, { padding: [35, 35], maxZoom: 16 });
     document.getElementById("gpx-file-name").textContent = name;
     document.getElementById("gpx-summary").textContent =
       `${(gpx.distanceMeters / 1000).toFixed(2)} km · ${gpx.pointCount.toLocaleString()} points · ${gpx.paths.length} track / route section${gpx.paths.length === 1 ? "" : "s"}`;

@@ -58,6 +58,28 @@
               <button id="btn-zoom-gpx" class="btn btn-small btn-secondary">Zoom to track</button>
               <button id="btn-clear-gpx" class="btn btn-small btn-secondary">Clear track</button>
             </div>
+            <div id="gpx-crop" class="hidden">
+              <h3>Crop track</h3>
+              <p class="elevation-help">Choose the first and last points to keep. Preview the retained section in purple.</p>
+              <div class="gpx-crop-heading">
+                <label for="gpx-crop-start">Start point</label>
+                <input id="gpx-crop-start-number" type="number" min="1" step="1" aria-label="Start point number" />
+              </div>
+              <input id="gpx-crop-start" type="range" min="1" step="1" value="1" />
+              <p id="gpx-crop-start-time" class="elevation-help"></p>
+              <div class="gpx-crop-heading">
+                <label for="gpx-crop-end">Finish point</label>
+                <input id="gpx-crop-end-number" type="number" min="2" step="1" aria-label="Finish point number" />
+              </div>
+              <input id="gpx-crop-end" type="range" min="2" step="1" value="2" />
+              <p id="gpx-crop-end-time" class="elevation-help"></p>
+              <p id="gpx-crop-summary" class="elevation-help" aria-live="polite"></p>
+              <div class="gpx-actions">
+                <button id="btn-reset-gpx-crop" class="btn btn-small btn-secondary">Reset crop</button>
+                <button id="btn-save-gpx-crop" class="btn btn-small btn-success">Save cropped GPX</button>
+              </div>
+              <p class="elevation-help">Original timestamps and sensor data are preserved. Cropping may still be detected as a duplicate by Strava.</p>
+            </div>
           </div>
         </section>
 
@@ -242,6 +264,7 @@
 
     <!-- App JS -->
     <script src="js/heatmap.js"></script>
+    <script src="js/gpx-crop.js"></script>
     <script src="js/app.js"></script>
   </body>
 </html>
