@@ -172,7 +172,7 @@ async function exists(filename) {
   }
 }
 
-async function goto(page, url) {
+export async function goto(page, url) {
   const response = await page.goto(url, { waitUntil: "domcontentloaded" });
   if (/\/(login|session)(?:\/|$)/.test(new URL(page.url()).pathname)) {
     throw new Error("Strava session expired. Run again with --login.");

@@ -6,6 +6,7 @@
   "scripts": {
     "strava:login": "node scripts/download-strava-gpx.mjs --login",
     "strava:gpx": "node scripts/download-strava-gpx.mjs",
+    "strava:totals": "node scripts/strava-totals.mjs",
     "import:elevation": "node scripts/import-elevation.js",
     "check:elevation": "node scripts/check-elevation.js",
     "compare:elevation": "node scripts/compare-elevation.js",
