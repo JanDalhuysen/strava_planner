@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Your Exploration Atlas</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          15px system-ui,
+          sans-serif;
+        color: #183531;
+        background: #f4f3ed;
+      }
+      header,
+      .controls,
+      footer {
+        padding: 16px 24px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 30px;
+      }
+      p {
+        margin: 6px 0;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        background: white;
+        align-items: center;
+      }
+      label {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      select {
+        max-width: 300px;
+      }
+      select,
+      button {
+        padding: 8px;
+        border: 1px solid #bccbc4;
+        border-radius: 6px;
+        background: white;
+      }
+      #map {
+        width: 100%;
+        height: 62vh;
+        min-height: 320px;
+        display: block;
+        touch-action: none;
+        cursor: grab;
+        background: #e6ece7;
+      }
+      #details {
+        min-height: 42px;
+        padding: 12px 24px;
+        background: white;
+      }
+      #growth {
+        width: 100%;
+        height: 110px;
+        display: block;
+      }
+      .muted {
+        color: #566c63;
+        font-size: 13px;
+      }
+      #legend {
+        padding: 10px 24px;
+      }
+      input[type="range"] {
+        width: 170px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Your Exploration Atlas</h1>
+      <p id="summary"></p>
+      <p class="muted">Your tracks form the map. Everything works offline. Drag to pan, scroll to zoom, click a tile for its history.</p>
+    </header>
+    <div class="controls">
+      <label
+        >View
+        <select id="mode">
+          <option value="visits">Visit days</option>
+          <option value="discovery">First discoveries</option>
+          <option value="forgotten">Forgotten territory</option>
+        </select></label
+      >
+      <label
+        >Ride
+        <select id="ride">
+          <option value="">All rides</option>
+        </select></label
+      >
+      <label>Through <input id="date" type="range" min="0" value="0" /><span id="dateLabel"></span></label>
+      <label><input type="checkbox" id="tracks" checked /> Tracks</label>
+      <button id="fit">Fit territory</button>
+    </div>
+    <div id="legend"></div>
+    <canvas id="map" aria-label="Interactive map of ride tracks and explored tiles"></canvas>
+    <div id="details" role="status">Choose a ride to highlight its new tiles, or click any tile for visit details.</div>
+    <footer>
+      <p>Cumulative explored tiles</p>
+      <canvas id="growth" aria-label="Cumulative territory growth by date"></canvas>
+      <p class="muted" id="notes"></p>
+    </footer>
+    <script>
+      /* ATLAS_DATA */
+      /* ATLAS_BROWSER */
+    </script>
+  </body>
+</html>

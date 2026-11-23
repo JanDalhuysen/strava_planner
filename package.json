@@ -11,6 +11,7 @@
     "check:elevation": "node scripts/check-elevation.js",
     "compare:elevation": "node scripts/compare-elevation.js",
     "compare:devices": "node scripts/compare-devices.js",
+    "analyse:atlas": "node scripts/ride-atlas.js",
     "test": "node --test",
     "start": "node server.js"
   },
