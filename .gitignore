@@ -2,3 +2,21 @@ node_modules
 
 tmp
 temp
+.env
+.env.*
+!.env.example
+
+# Personal ride tracks and derived elevation caches
+strava-wahoo-last-10/
+strava-wahoo-last-10.zip
+ride_exports/
+device_exports/
+playwright/.auth/
+data/elevation/
+data/ride-atlas/
+data/ride-totals/
+
+
+
+
+OpenRoomFinder
