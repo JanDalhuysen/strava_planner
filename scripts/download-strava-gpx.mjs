@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { access, chmod, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -8,6 +8,7 @@ import { createInterface } from "node:readline/promises";
 const BASE = "https://www.strava.com";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ACTIVITY_LIST_LINKS = '#search-results tbody a[data-field-name="name"][href*="/activities/"]';
+const CYCLING = new Set(["ride", "mountainbikeride", "gravelride", "ebikeride", "emountainbikeride", "virtualride", "handcycle", "velomobile"]);
 const HELP = `Download your recent Wahoo + Everyone Strava activities.
 
   node scripts/download-strava-gpx.mjs --login
@@ -27,10 +28,13 @@ Options:
   --devices LIST      wahoo (default), xoss, samsung, or all; comma-separated
   --since YYYY-MM-DD  Earliest activity date to include
   --until YYYY-MM-DD  Latest activity date to include
+  --date-order ORDER  Numeric activity-list dates: mdy (default) or dmy
   --include-private   Also download your verified Followers / Only You activities
+  --rides-only        Include only cycling activities
   --help              Show this help
 
-Existing valid files count toward the limit. No sport/title filter is applied.
+The output folder is scanned for valid GPX files before any downloads.
+Existing activities are matched by Strava ID and count toward the limit.
 The activity table is paged automatically. GPX download attempts are spaced by a 10-second pause.
 Use an English Strava interface. Unknown metadata is skipped, never assumed.`;
 
@@ -69,11 +73,33 @@ export function activityId(href) {
   return url.origin === BASE ? url.pathname.match(/^\/activities\/(\d+)\/?$/)?.[1] : undefined;
 }
 
-export async function readActivityLinks(page) {
+async function activityListLinks(page) {
   // The global footer renders five recent links before the activity table loads.
   // Wait for and read only the actual My Activities results.
-  await page.locator(ACTIVITY_LIST_LINKS).first().waitFor();
-  return page.locator(ACTIVITY_LIST_LINKS).evaluateAll((nodes) => nodes.map((node) => node.href));
+  const links = page.locator(ACTIVITY_LIST_LINKS);
+  await links.first().waitFor();
+  return links;
+}
+
+export async function readActivityPage(page, dateOrder = "mdy") {
+  const links = await activityListLinks(page);
+  const rows = await links.evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const row = node.closest("tr");
+      return {
+        href: node.href,
+        date: row?.querySelector(".col-date")?.textContent.trim(),
+        sport: row?.querySelector('[data-field-name="sport_type"]')?.textContent.trim(),
+      };
+    }),
+  );
+  const dateDescending = (await page.locator('#search-results th.col-date.active[data-order="DESC"]').count()) > 0;
+  return { rows: rows.map((row) => ({ ...row, date: tableDate(row.date, dateOrder) })), dateDescending };
+}
+
+export async function readActivityLinks(page) {
+  const links = await activityListLinks(page);
+  return links.evaluateAll((nodes) => nodes.map((node) => node.href));
 }
 
 export async function nextActivityPage(page, before) {
@@ -152,6 +178,21 @@ export function dateOnly(value) {
   return dateOnly(`${english[3]}-${String(month).padStart(2, "0")}-${english[2].padStart(2, "0")}`);
 }
 
+export function tableDate(value, order = "dmy") {
+  const text = value?.trim() || "";
+  const iso = dateOnly(text);
+  if (iso) return iso;
+  const numeric = text.match(/(?:^|\s)(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!numeric) return null;
+  const [, first, second, year] = numeric;
+  const [month, day] = order === "dmy" ? [second, first] : [first, second];
+  return dateOnly(`${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`);
+}
+
+export function isCycling(sport) {
+  return CYCLING.has(sport.toLowerCase().replace(/[^a-z]/g, ""));
+}
+
 export function isTrackGpx(text) {
   const xml = text.replace(/^\uFEFF/, "").trim();
   return (
@@ -160,6 +201,20 @@ export function isTrackGpx(text) {
     /<\/gpx>\s*$/i.test(xml) &&
     /<trkpt\b[^>]*\blat=["'][^"']+["'][^>]*\blon=["'][^"']+["']/i.test(xml)
   );
+}
+
+export async function scanExistingGpx(out) {
+  const files = await readdir(out, { withFileTypes: true });
+  const existing = new Map();
+  for (const file of files) {
+    const match = file.name.match(/^(\d{4}-\d{2}-\d{2})_(\d+)\.gpx$/i);
+    if (!file.isFile() || !match || !dateOnly(match[1]) || existing.has(match[2])) continue;
+    const contents = await readFile(path.join(out, file.name), "utf8").catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (contents && isTrackGpx(contents)) existing.set(match[2], file.name);
+  }
+  return existing;
 }
 
 async function exists(filename) {
@@ -283,7 +338,9 @@ export async function main(args = process.argv.slice(2)) {
       devices: { type: "string", default: "wahoo" },
       since: { type: "string" },
       until: { type: "string" },
+      "date-order": { type: "string", default: "mdy" },
       "include-private": { type: "boolean" },
+      "rides-only": { type: "boolean" },
     },
   });
   if (values.help) {
@@ -295,6 +352,7 @@ export async function main(args = process.argv.slice(2)) {
   const state = path.resolve(values.state);
   const out = path.resolve(values.out);
   const devices = selectedDevices(values.devices);
+  if (!["mdy", "dmy"].includes(values["date-order"])) throw new Error("--date-order must be mdy or dmy.");
   for (const option of ["since", "until"]) {
     if (values[option] && dateOnly(values[option]) !== values[option]) throw new Error(`--${option} must be a valid YYYY-MM-DD date.`);
   }
@@ -302,6 +360,12 @@ export async function main(args = process.argv.slice(2)) {
   if (values.cdp && !values.login) throw new Error("--cdp is for session capture only; use it with --login after signing in to Strava.");
   const endpoint = values.cdp ? localCdpEndpoint(values.cdp) : null;
   if (!values.login && !(await exists(state))) throw new Error("No saved session. Run with --login first.");
+  let existing;
+  if (!values.login) {
+    await mkdir(out, { recursive: true });
+    existing = await scanExistingGpx(out);
+    console.log(`Found ${existing.size} previously exported activities with valid GPX files in ${out}.`);
+  }
   const { chromium } = await import("playwright");
   if (endpoint) return saveAttachedSession(chromium, endpoint, state);
   const browser = await chromium.launch({ headless: !values.login && !values.headed, ...(values.channel ? { channel: values.channel } : {}) });
@@ -316,6 +380,7 @@ export async function main(args = process.argv.slice(2)) {
     since: values.since,
     until: values.until,
     includePrivate: !!values["include-private"],
+    ridesOnly: !!values["rides-only"],
     matches: 0,
     activities: [],
   };
@@ -335,7 +400,6 @@ export async function main(args = process.argv.slice(2)) {
       await saveSession(context, state);
       return;
     }
-    await mkdir(out, { recursive: true });
     reportFile = path.join(out, `batch-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
     const detail = await context.newPage();
     const edit = await context.newPage();
@@ -344,16 +408,19 @@ export async function main(args = process.argv.slice(2)) {
     const seen = new Set();
     await goto(list, `${BASE}/athlete/training`);
     for (let number = 1; number <= maxPages && report.matches < limit; number++) {
-      const links = await readActivityLinks(list);
-      const ids = [...new Set(links.map(activityId).filter(Boolean))].filter((id) => !seen.has(id));
-      if (!ids.length) {
+      const { rows, dateDescending } = await readActivityPage(list, values["date-order"]);
+      const activities = rows.map((row) => ({ ...row, id: activityId(row.href) })).filter(({ id }) => id && !seen.has(id));
+      if (!activities.length) {
         report.stopReason = "No new activities on this page.";
         break;
       }
-      console.log(`List page ${number}: inspecting ${ids.length} activities.`);
-      for (const id of ids) {
+      console.log(`List page ${number}: checking ${activities.length} activities.`);
+      for (const { id, date, sport } of activities) {
         if (report.matches >= limit) break;
+        if (seen.has(id)) continue;
         seen.add(id);
+        if (date && ((values.since && date < values.since) || (values.until && date > values.until))) continue;
+        if (values["rides-only"] && !isCycling(sport || "")) continue;
         const item = { id, url: `${BASE}/activities/${id}` };
         report.activities.push(item);
         try {
@@ -370,7 +437,7 @@ export async function main(args = process.argv.slice(2)) {
             const dates = await detail.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime") || node.textContent));
             const metadata = await readEditMetadata(edit, id);
             item.visibility = metadata.visibility;
-            item.date = [...metadata.dates, ...dates].map(dateOnly).find(Boolean);
+            item.date = date || [...metadata.dates, ...dates].map(dateOnly).find(Boolean);
             if (!item.date) {
               item.status = "skipped";
               item.reason = "Activity date could not be verified.";
@@ -383,14 +450,14 @@ export async function main(args = process.argv.slice(2)) {
                 metadata.visibility.length === 1 && /^(Followers|Only You)$/i.test(metadata.visibility[0])
                   ? `Visibility is ${metadata.visibility[0]}, not Everyone.`
                   : "Selected Everyone visibility could not be verified.";
-            } else if (!item.date) {
-              item.status = "skipped";
-              item.reason = "Activity date could not be verified.";
             } else {
               report.matches++;
-              item.file = `${item.date}_${id}.gpx`;
+              const saved = existing.get(id);
+              const hasSavedFile = saved && (await exists(path.join(out, saved)));
+              item.file = hasSavedFile ? saved : `${item.date}_${id}.gpx`;
               const filename = path.join(out, item.file);
-              if (values["dry-run"]) item.status = "matched";
+              if (hasSavedFile) item.status = "existing";
+              else if (values["dry-run"]) item.status = "matched";
               else if (await exists(filename)) {
                 if (!isTrackGpx(await readFile(filename, "utf8"))) throw new Error("Existing file is invalid; move it aside before retrying.");
                 item.status = "existing";
@@ -418,8 +485,17 @@ export async function main(args = process.argv.slice(2)) {
         report.stopReason = "Match limit reached.";
         break;
       }
+      if (values.since && dateDescending && rows.every(({ date }) => date) && rows.some(({ date }) => date < values.since)) {
+        report.stopReason = "Reached activities older than the requested start date.";
+        break;
+      }
       if (number === maxPages) break;
-      if (!(await nextActivityPage(list, links))) {
+      if (
+        !(await nextActivityPage(
+          list,
+          rows.map(({ href }) => href),
+        ))
+      ) {
         report.stopReason = "Reached the end of the activity list (no enabled next-page control).";
         break;
       }

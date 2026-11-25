@@ -3,10 +3,11 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { activityId, dateOnly, deviceFamily, goto, nextActivityPage, positiveInteger, readActivityLinks, readDevice } from "./download-strava-gpx.mjs";
+import { activityId, dateOnly, deviceFamily, goto, isCycling, nextActivityPage, positiveInteger, readActivityLinks, readDevice, tableDate } from "./download-strava-gpx.mjs";
+
+export { isCycling, tableDate };
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const CYCLING = new Set(["ride", "mountainbikeride", "gravelride", "ebikeride", "emountainbikeride", "virtualride", "handcycle", "velomobile"]);
 const HELP = `Sum your Wahoo cycling activities using the Strava website and saved login.
 
   npm run strava:totals -- --channel chrome --month 2026-10
@@ -46,16 +47,6 @@ export function dateRange(values) {
   return { since, until };
 }
 
-export function tableDate(value, order = "dmy") {
-  const text = value?.trim() || "";
-  const iso = dateOnly(text);
-  if (iso) return iso;
-  const numeric = text.match(/(?:^|\s)(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (!numeric) return null;
-  const [, first, second, year] = numeric;
-  return dateOnly(`${year}-${(order === "dmy" ? second : first).padStart(2, "0")}-${(order === "dmy" ? first : second).padStart(2, "0")}`) || null;
-}
-
 export function distanceKm(value) {
   const match = value
     ?.replace(/\s+/g, " ")
@@ -63,10 +54,6 @@ export function distanceKm(value) {
     .match(/^(\d+(?:,\d{3})*(?:\.\d+)?)\s*(km|mi|m)$/i);
   if (!match) return null;
   return Number(match[1].replaceAll(",", "")) * { km: 1, mi: 1.609344, m: 0.001 }[match[2].toLowerCase()];
-}
-
-export function isCycling(sport) {
-  return CYCLING.has(sport.toLowerCase().replace(/[^a-z]/g, ""));
 }
 
 export function periodFor(date, group) {

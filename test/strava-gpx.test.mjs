@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import {
   activityId,
@@ -12,7 +15,8 @@ import {
   renderedEditMetadata,
   readDevice,
   readEditMetadata,
-  readActivityLinks,
+  readActivityPage,
+  scanExistingGpx,
   nextActivityPage,
   deviceFamily,
   selectedDevices,
@@ -35,20 +39,27 @@ test("rendered Strava metadata is verified from device fields and selected contr
     const page = await browser.newPage();
     await t.test("waits for the activity table instead of reading recent footer links", async () => {
       await page.setContent(`<footer><a href="https://www.strava.com/activities/999?source=global-footer">Recent activity</a></footer>
-        <table id="search-results"><tbody></tbody></table>
+        <table id="search-results"><thead><tr><th class="col-date active" data-order="DESC">Date</th></tr></thead><tbody></tbody></table>
         <script>setTimeout(() => {
-          document.querySelector("tbody").innerHTML = '<tr><td><a data-field-name="name" href="https://www.strava.com/activities/101">Ride</a></td></tr><tr><td><a data-field-name="name" href="https://www.strava.com/activities/102">Walk</a></td></tr>';
+          document.querySelector("tbody").innerHTML = '<tr><td data-field-name="sport_type">Ride</td><td class="col-date">Wed, 11/25/2026</td><td><a data-field-name="name" href="https://www.strava.com/activities/101">Evening Ride</a></td></tr><tr><td><a data-field-name="name" href="https://www.strava.com/activities/102">Walk</a></td></tr>';
         }, 200)</script>`);
-      assert.deepEqual(await readActivityLinks(page), ["https://www.strava.com/activities/101", "https://www.strava.com/activities/102"]);
+      assert.deepEqual(await readActivityPage(page), {
+        rows: [
+          { href: "https://www.strava.com/activities/101", date: "2026-11-25", sport: "Ride" },
+          { href: "https://www.strava.com/activities/102", date: null, sport: undefined },
+        ],
+        dateDescending: true,
+      });
     });
     await t.test("follows the AJAX next-page button and waits for new table rows", async () => {
       await page.setContent(`<table id="search-results"><tbody><tr><td><a data-field-name="name" href="https://www.strava.com/activities/101">First page</a></td></tr></tbody></table>
         <div class="pagination"><button class="next_page" onclick="document.querySelector('tbody').innerHTML = ''; setTimeout(() => { document.querySelector('tbody').innerHTML = '<tr><td><a data-field-name=&quot;name&quot; href=&quot;https://www.strava.com/activities/201&quot;>Second page</a></td></tr>'; this.disabled = true; }, 200)">→</button></div>
         <footer><a href="https://www.strava.com/activities/999">Unchanged footer</a></footer>`);
-      const first = await readActivityLinks(page);
+      const links = async () => (await readActivityPage(page)).rows.map(({ href }) => href);
+      const first = await links();
       assert.equal(await nextActivityPage(page, first), true);
-      assert.deepEqual(await readActivityLinks(page), ["https://www.strava.com/activities/201"]);
-      assert.equal(await nextActivityPage(page, await readActivityLinks(page)), false);
+      assert.deepEqual(await links(), ["https://www.strava.com/activities/201"]);
+      assert.equal(await nextActivityPage(page, await links()), false);
     });
     await t.test("stops at disabled pagination controls", async () => {
       for (const control of [
@@ -175,6 +186,26 @@ test("download validation rejects login HTML and exports without GPS tracks", ()
   assert.equal(isTrackGpx('<html><body>Log in <gpx><trkpt lat="1" lon="2"/></gpx></body></html>'), false);
   assert.equal(isTrackGpx("<gpx><trk><trkseg/></trk></gpx>"), false);
   assert.equal(isTrackGpx('<gpx><trkpt lat="1" lon="2"/>'), false);
+});
+
+test("the folder scan indexes valid tracks by activity ID and keeps same-day rides distinct", async (t) => {
+  const folder = await mkdtemp(path.join(tmpdir(), "strava-gpx-"));
+  const track = '<gpx><trk><trkseg><trkpt lat="1" lon="2"/></trkseg></trk></gpx>';
+  const files = {
+    "2026-11-13_101.gpx": track,
+    "2026-11-13_102.GPX": track,
+    "2026-11-13_103.gpx": "<gpx>",
+    "2026-11-13_104.gpx.123.part": track,
+  };
+  t.after(async () => {
+    await Promise.all(Object.keys(files).map((name) => unlink(path.join(folder, name))));
+    await rmdir(folder);
+  });
+  await Promise.all(Object.entries(files).map(([name, contents]) => writeFile(path.join(folder, name), contents)));
+  const existing = await scanExistingGpx(folder);
+  assert.equal(existing.size, 2);
+  assert.equal(existing.get("101"), "2026-11-13_101.gpx");
+  assert.equal(existing.get("102"), "2026-11-13_102.GPX");
 });
 
 test("limits reject values that could silently disable batching", () => {
