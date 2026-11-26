@@ -50,6 +50,64 @@ test("route generation preserves the submitted sidebar order", async () => {
   );
 });
 
+test("planner endpoints share a single road-file read per city", async (t) => {
+  const cacheCityKey = `${cityKey}_cache`;
+  const cacheFixturePath = path.join(path.dirname(fixturePath), `osm_${cacheCityKey}.json`);
+  fs.copyFileSync(fixturePath, cacheFixturePath);
+  t.after(() => fs.unlinkSync(cacheFixturePath));
+
+  const readFileSync = fs.readFileSync;
+  let roadFileReads = 0;
+  t.mock.method(fs, "readFileSync", (filename, ...args) => {
+    if (filename === cacheFixturePath) roadFileReads++;
+    return readFileSync(filename, ...args);
+  });
+
+  const body = {
+    cityKey: cacheCityKey,
+    lat: 0,
+    lon: 0,
+    startNodeId: 1,
+    endNodeId: 2,
+    segments: [{ name: "Test", startNodeId: 1, endNodeId: 2 }],
+    restDistanceMeters: 0,
+  };
+  for (const endpoint of ["nearest", "nearest", "path", "route"]) {
+    const response = await post(`/api/planner/${endpoint}`, body);
+    assert.equal(response.status, 200, endpoint);
+    await response.json();
+  }
+
+  assert.equal(roadFileReads, 1);
+});
+
+test("path logs malformed road files and can retry after repair", async (t) => {
+  const repairCityKey = `${cityKey}_repair`;
+  const repairFixturePath = path.join(path.dirname(fixturePath), `osm_${repairCityKey}.json`);
+  t.after(() => fs.rmSync(repairFixturePath, { force: true }));
+  const log = t.mock.method(console, "error", () => {});
+  const body = { cityKey: repairCityKey, startNodeId: 1, endNodeId: 2 };
+
+  const missing = await post("/api/planner/path", body);
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await missing.json(), { error: "City road network not loaded" });
+  assert.equal(log.mock.callCount(), 0);
+
+  fs.writeFileSync(repairFixturePath, "{");
+  const malformed = await post("/api/planner/path", body);
+  assert.equal(malformed.status, 500);
+  assert.equal(log.mock.callCount(), 1);
+  const [label, error] = log.mock.calls[0].arguments;
+  assert.equal(label, "[planner/path]");
+  assert.ok(error instanceof SyntaxError);
+  assert.deepEqual(await malformed.json(), { error: error.message });
+
+  fs.copyFileSync(fixturePath, repairFixturePath);
+  const repaired = await post("/api/planner/path", body);
+  assert.equal(repaired.status, 200);
+  assert.deepEqual((await repaired.json()).path, [1, 2]);
+});
+
 test("planner and SVG export reject unsafe city keys before filesystem access", async () => {
   for (const endpoint of ["/api/planner/nearest", "/api/planner/path", "/api/planner/route", "/api/exports/svg"]) {
     const response = await post(endpoint, {

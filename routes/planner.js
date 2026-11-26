@@ -5,19 +5,26 @@ const path = require("path");
 const { Graph } = require("../services/graph");
 const { buildSegmentPaths, stitchRoute } = require("../services/routing");
 const { elevationService } = require("../services/elevation");
-const { cacheKeyFor } = require("../services/overpass");
 const { validCityKey, validCoordinate, validNodeId, validNode } = require("../services/validation");
 
 const CACHE_DIR = path.join(__dirname, "..", "data");
 const graphCache = new Map();
 
-function getOrBuildGraph(roadData) {
-  const key = cacheKeyFor(roadData.city);
-  let graph = graphCache.get(key);
-  if (!graph) {
-    graph = new Graph(roadData);
-    graphCache.set(key, graph);
+function getOrLoadGraph(cityKey) {
+  const cached = graphCache.get(cityKey);
+  if (cached) return cached;
+
+  const filePath = path.join(CACHE_DIR, `osm_${cityKey}.json`);
+  let contents;
+  try {
+    contents = fs.readFileSync(filePath, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
   }
+
+  const graph = new Graph(JSON.parse(contents));
+  graphCache.set(cityKey, graph);
   return graph;
 }
 
@@ -27,14 +34,10 @@ router.post("/nearest", (req, res) => {
     return res.status(400).json({ error: "Missing cityKey, lat, or lon" });
   }
 
-  const filePath = path.join(CACHE_DIR, `osm_${cityKey}.json`);
-  if (!fs.existsSync(filePath)) {
-    return res.status(404).json({ error: "City road network not loaded" });
-  }
-
   try {
-    const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
-    const graph = getOrBuildGraph(data);
+    const graph = getOrLoadGraph(cityKey);
+    if (!graph) return res.status(404).json({ error: "City road network not loaded" });
+
     const nearest = graph.findNearestNodeOrSnappedPoint(lat, lon);
 
     if (!nearest) {
@@ -58,19 +61,14 @@ router.post("/path", (req, res) => {
     return res.status(400).json({ error: "Missing cityKey, startNodeId/startNode, or endNodeId/endNode" });
   }
 
-  const filePath = path.join(CACHE_DIR, `osm_${cityKey}.json`);
-  if (!fs.existsSync(filePath)) {
-    return res.status(404).json({ error: "City road network not loaded" });
-  }
-
-  const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
-  const graph = getOrBuildGraph(data);
-
-  const virtualNodes = [];
-  if (startNode && startNode.isVirtual) virtualNodes.push(startNode);
-  if (endNode && endNode.isVirtual) virtualNodes.push(endNode);
-
   try {
+    const graph = getOrLoadGraph(cityKey);
+    if (!graph) return res.status(404).json({ error: "City road network not loaded" });
+
+    const virtualNodes = [];
+    if (startNode && startNode.isVirtual) virtualNodes.push(startNode);
+    if (endNode && endNode.isVirtual) virtualNodes.push(endNode);
+
     const overlay = graph.buildVirtualOverlay(virtualNodes);
     const result = graph.aStar(fromId, toId, overlay);
 
@@ -110,21 +108,16 @@ router.post("/route", async (req, res) => {
     return res.status(400).json({ error: "Missing cityKey, segments, or restDistanceMeters" });
   }
 
-  const filePath = path.join(CACHE_DIR, `osm_${cityKey}.json`);
-  if (!fs.existsSync(filePath)) {
-    return res.status(404).json({ error: "City road network not loaded" });
-  }
-
-  const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
-  const graph = getOrBuildGraph(data);
-
-  const virtualNodes = [];
-  for (const seg of segments) {
-    if (seg.startNode && seg.startNode.isVirtual) virtualNodes.push(seg.startNode);
-    if (seg.endNode && seg.endNode.isVirtual) virtualNodes.push(seg.endNode);
-  }
-
   try {
+    const graph = getOrLoadGraph(cityKey);
+    if (!graph) return res.status(404).json({ error: "City road network not loaded" });
+
+    const virtualNodes = [];
+    for (const seg of segments) {
+      if (seg.startNode && seg.startNode.isVirtual) virtualNodes.push(seg.startNode);
+      if (seg.endNode && seg.endNode.isVirtual) virtualNodes.push(seg.endNode);
+    }
+
     const overlay = graph.buildVirtualOverlay(virtualNodes);
 
     const { segmentPaths, segmentEdges } = await buildSegmentPaths(graph, segments, overlay);
