@@ -7,6 +7,8 @@ const state = {
   segments: [], // [{ name, startNode, endNode, coords, distance, path }]
   routeLegs: [], // Stitched legs of the generated route
   elevationMarker: null,
+  plannerMode: "segments",
+  routePoints: [], // [{ node, connection }] with no connection for the first point
 
   // Selection state when drawing a segment
   isDrawing: false,
@@ -21,6 +23,7 @@ const state = {
   roadsLayerGroup: null,
   segmentsLayerGroup: null,
   routeLayerGroup: null,
+  pointRouteLayerGroup: null,
   tempLayerGroup: null,
   gpxLayerGroup: null,
   gpxBounds: null,
@@ -37,12 +40,16 @@ const state = {
 };
 
 let map;
+let routeRevision = 0;
+let segmentDrawRevision = 0;
+let pointRouteQueue = { tail: Promise.resolve(), pending: 0 };
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
 function invalidateRoute() {
+  routeRevision++;
   state.routeLegs = [];
   if (state.elevationMarker) {
     state.elevationMarker.remove();
@@ -84,6 +91,7 @@ function initMap() {
   state.roadsLayerGroup = L.layerGroup().addTo(map);
   state.segmentsLayerGroup = L.layerGroup().addTo(map);
   state.routeLayerGroup = L.layerGroup().addTo(map);
+  state.pointRouteLayerGroup = L.layerGroup();
   state.tempLayerGroup = L.layerGroup().addTo(map);
   state.gpxLayerGroup = L.layerGroup().addTo(map);
   state.heatmapLayerGroup = L.layerGroup().addTo(map);
@@ -158,6 +166,7 @@ function setupEventListeners() {
     updateGpxCrop();
   });
   document.getElementById("btn-save-gpx-crop").addEventListener("click", saveGpxCrop);
+  document.getElementById("btn-download-gpx-png").addEventListener("click", saveGpxPng);
   const citySearchInput = document.getElementById("city-search-input");
   const citySearchBtn = document.getElementById("city-search-btn");
   const searchResults = document.getElementById("search-results");
@@ -183,6 +192,14 @@ function setupEventListeners() {
 
   btnDrawSegment.addEventListener("click", startSegmentDrawing);
   btnCancelDraw.addEventListener("click", cancelSegmentDrawing);
+  document.getElementById("planner-mode").addEventListener("change", (event) => setPlannerMode(event.target.value));
+  document.getElementById("btn-undo-route-point").addEventListener("click", () => {
+    state.routePoints.pop();
+    renderPointRoute();
+  });
+  document.getElementById("btn-clear-point-route").addEventListener("click", clearPointRoute);
+  document.getElementById("btn-download-point-gpx").addEventListener("click", () => downloadGPX(pointRouteLegs()));
+  document.getElementById("btn-download-point-svg").addEventListener("click", () => downloadSVG(pointRouteLegs()));
 
   map.on("click", handleMapClick);
 
@@ -194,10 +211,11 @@ function setupEventListeners() {
   });
 
   const btnGenerateRoute = document.getElementById("btn-generate-route");
-  btnGenerateRoute.addEventListener("click", generateRoute);
+  btnGenerateRoute.addEventListener("click", () => generateRoute());
+  document.getElementById("btn-fetch-elevation").addEventListener("click", () => generateRoute({ fillElevation: true }));
 
-  document.getElementById("btn-download-gpx").addEventListener("click", downloadGPX);
-  document.getElementById("btn-download-svg").addEventListener("click", downloadSVG);
+  document.getElementById("btn-download-gpx").addEventListener("click", () => downloadGPX());
+  document.getElementById("btn-download-svg").addEventListener("click", () => downloadSVG());
   document.getElementById("elevation-online").addEventListener("change", invalidateRoute);
   document.getElementById("gradient-colours").addEventListener("change", () => {
     if (state.routeLegs.length) renderRoute(state.routeLegs);
@@ -458,17 +476,37 @@ function saveGpxCrop() {
   if (!state.openedGpx) return;
   try {
     const xml = GpxCrop.crop(state.openedGpx.gpx.doc, state.gpxCropStart, state.gpxCropEnd);
-    const url = URL.createObjectURL(new Blob([xml], { type: "application/gpx+xml;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = state.openedGpx.name.replace(/\.gpx$/i, "") + "_cropped.gpx";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadGpxViewerFile(new Blob([xml], { type: "application/gpx+xml;charset=utf-8" }), state.openedGpx.name.replace(/\.gpx$/i, "") + "_cropped.gpx");
     document.getElementById("gpx-open-status").textContent = "Cropped GPX downloaded. The original file is unchanged.";
   } catch (error) {
     showToast(error.message, true);
+  }
+}
+
+function downloadGpxViewerFile(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function saveGpxPng() {
+  const opened = state.openedGpx;
+  if (!opened) return;
+  const button = document.getElementById("btn-download-gpx-png");
+  button.disabled = true;
+  try {
+    const blob = await GpxPng.render(opened.gpx, opened.name, opened.points);
+    downloadGpxViewerFile(blob, opened.name.replace(/\.gpx$/i, "") + ".png");
+    showToast("Ride PNG downloaded.");
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    if (state.openedGpx === opened) button.disabled = false;
   }
 }
 
@@ -501,6 +539,7 @@ async function openGpx(name, file) {
     const trackPoints = gpx.paths.flat();
     map.fitBounds(state.gpxBounds, { padding: [35, 35], maxZoom: 16 });
     document.getElementById("gpx-file-name").textContent = name;
+    document.getElementById("btn-download-gpx-png").classList.toggle("hidden", !gpx.paths.some((path) => path.length > 1));
     document.getElementById("gpx-summary").textContent =
       `${(gpx.distanceMeters / 1000).toFixed(2)} km · ${gpx.pointCount.toLocaleString()} points · ${gpx.paths.length} track / route section${gpx.paths.length === 1 ? "" : "s"}`;
     document.getElementById("gpx-details").classList.remove("hidden");
@@ -642,13 +681,15 @@ async function selectCity(city, fromCache = false) {
     const data = await res.json();
 
     // Update global state
-    if (state.isDrawing) cancelSegmentDrawing();
+    if (state.isDrawing) cancelSegmentDrawing({ notify: false });
+    routeRevision++;
     state.cityKey = data.cityKey;
     state.cityName = cityName;
     state.cityBbox = bbox;
     state.ways = data.ways;
     state.segments = [];
     state.routeLegs = [];
+    clearPointRoute();
     if (state.elevationMarker) {
       state.elevationMarker.remove();
       state.elevationMarker = null;
@@ -676,14 +717,15 @@ async function selectCity(city, fromCache = false) {
 
     document.getElementById("city-status").classList.remove("hidden");
 
-    // Enable Segment Planner section
+    // Enable the planner after the road network has loaded
     document.getElementById("section-planner").classList.remove("disabled");
+    document.getElementById("planner-mode").disabled = false;
     document.getElementById("section-results").classList.add("hidden");
 
     updateSegmentsList();
 
     setLoading(false);
-    showToast(`${fromCache ? "Loaded saved" : "Loaded"} ${data.ways.length} roads! You can now mark your segments.`);
+    showToast(`${fromCache ? "Loaded saved" : "Loaded"} ${data.ways.length} roads! You can now plan your route.`);
   } catch (error) {
     console.error("[cities/load]", error);
     setLoading(false);
@@ -706,8 +748,137 @@ function renderRoadNetwork() {
   });
 }
 
+function setPlannerMode(mode) {
+  if (!state.cityKey || mode === state.plannerMode) return;
+
+  if (state.isDrawing) cancelSegmentDrawing({ notify: false });
+  routeRevision++;
+  state.plannerMode = mode;
+  pointRouteQueue = { tail: Promise.resolve(), pending: 0 };
+  const pointMode = mode === "points";
+  document.getElementById("segment-planner").classList.toggle("hidden", pointMode);
+  document.getElementById("point-route-planner").classList.toggle("hidden", !pointMode);
+  document.getElementById("section-results").classList.toggle("hidden", pointMode || !state.routeLegs.length);
+
+  if (pointMode) {
+    map.removeLayer(state.segmentsLayerGroup).removeLayer(state.routeLayerGroup);
+    if (state.elevationMarker) {
+      state.elevationMarker.remove();
+      state.elevationMarker = null;
+    }
+    state.pointRouteLayerGroup.addTo(map);
+    updatePointRouteControls();
+  } else {
+    map.removeLayer(state.pointRouteLayerGroup);
+    state.segmentsLayerGroup.addTo(map);
+    state.routeLayerGroup.addTo(map);
+  }
+  map.getContainer().style.cursor = pointMode ? "crosshair" : "";
+}
+
+function clearPointRoute() {
+  pointRouteQueue = { tail: Promise.resolve(), pending: 0 };
+  state.routePoints = [];
+  renderPointRoute();
+}
+
+function pointRouteLegs() {
+  const connections = state.routePoints.slice(1).map(({ connection }) => connection);
+  if (!connections.length) return [];
+  return [
+    {
+      type: "route",
+      name: "Click-to-Route",
+      distance: connections.reduce((total, connection) => total + connection.distance, 0),
+      coords: connections.flatMap(({ coords }, index) => (index ? coords.slice(1) : coords)),
+      path: connections.flatMap(({ path }, index) => (index ? path.slice(1) : path)),
+    },
+  ];
+}
+
+function renderPointRoute() {
+  const layer = state.pointRouteLayerGroup;
+  layer.clearLayers();
+  const [leg] = pointRouteLegs();
+  if (leg) {
+    L.polyline(leg.coords, { color: "#fc4c02", weight: 6, opacity: 0.95, interactive: false }).addTo(layer);
+  }
+  state.routePoints.forEach(({ node }, index) => {
+    L.circleMarker([node.lat, node.lon], {
+      radius: index === 0 || index === state.routePoints.length - 1 ? 7 : 4,
+      color: "#ffffff",
+      fillColor: "#fc4c02",
+      fillOpacity: 1,
+      weight: 2,
+      interactive: false,
+    }).addTo(layer);
+  });
+  updatePointRouteControls();
+}
+
+function updatePointRouteControls() {
+  const count = state.routePoints.length;
+  const pending = pointRouteQueue.pending;
+  const distance = state.routePoints.reduce((total, { connection }) => total + (connection?.distance ?? 0), 0);
+  const summary = count ? `${count} ${count === 1 ? "point" : "points"} · ${(distance / 1000).toFixed(2)} km` : "Click the map to set your start point.";
+  document.getElementById("point-route-status").textContent = pending ? `Routing ${pending === 1 ? "point" : `${pending} points`}… ${summary}` : summary;
+  document.getElementById("btn-undo-route-point").disabled = !count || pending > 0;
+  document.getElementById("btn-clear-point-route").disabled = !count && !pending;
+  document.getElementById("btn-download-point-gpx").disabled = count < 2 || pending > 0;
+  document.getElementById("btn-download-point-svg").disabled = count < 2 || pending > 0;
+}
+
+function queueRoutePoint(lat, lon) {
+  const queue = pointRouteQueue;
+  const cityKey = state.cityKey;
+  queue.pending++;
+  updatePointRouteControls();
+
+  // Each click starts from the last successfully routed point, even when clicks arrive quickly.
+  queue.tail = queue.tail.then(async () => {
+    if (queue !== pointRouteQueue) return;
+    try {
+      const node = await findRoadPoint(cityKey, lat, lon);
+      if (queue !== pointRouteQueue) return;
+      const previous = state.routePoints.at(-1)?.node;
+      if (previous?.id === node.id) throw new Error("Choose a different road point to extend the route.");
+      const connection = previous ? await findRoadPath(cityKey, previous, node) : null;
+      if (queue !== pointRouteQueue) return;
+      state.routePoints.push({ node, connection });
+      renderPointRoute();
+    } catch (error) {
+      if (queue === pointRouteQueue) showToast(error.message, true);
+    } finally {
+      queue.pending--;
+      if (queue === pointRouteQueue) updatePointRouteControls();
+    }
+  });
+  return queue.tail;
+}
+
+async function findRoadPoint(cityKey, lat, lon) {
+  const response = await fetch("/api/planner/nearest", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cityKey, lat, lon }),
+  });
+  if (!response.ok) throw new Error("Could not find a road near this point.");
+  return response.json();
+}
+
+async function findRoadPath(cityKey, startNode, endNode) {
+  const response = await fetch("/api/planner/path", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cityKey, startNode, endNode }),
+  });
+  if (!response.ok) throw new Error("Could not find a continuous road route between these two points. Try different locations.");
+  return response.json();
+}
+
 // Start Segment Drawing Mode
 function startSegmentDrawing() {
+  segmentDrawRevision++;
   state.isDrawing = true;
   state.drawStep = "start";
   state.tempStartNode = null;
@@ -764,8 +935,10 @@ function handleMapMouseMove(e) {
 }
 
 // Cancel Segment Drawing Mode
-function cancelSegmentDrawing() {
+function cancelSegmentDrawing({ notify = true } = {}) {
+  segmentDrawRevision++;
   state.isDrawing = false;
+  setLoading(false);
 
   map.off("mousemove", handleMapMouseMove);
   state.hoverMarker = null;
@@ -777,29 +950,21 @@ function cancelSegmentDrawing() {
   document.getElementById("draw-instructions").classList.add("hidden");
   map.getContainer().style.cursor = "";
 
-  showToast("Segment drawing cancelled.");
+  if (notify) showToast("Segment drawing cancelled.");
 }
 
 // Map Click Handler
 async function handleMapClick(e) {
+  const { lat, lng } = e.latlng;
+  if (state.plannerMode === "points") return queueRoutePoint(lat, lng);
   if (!state.isDrawing) return;
 
-  const { lat, lng } = e.latlng;
+  const revision = segmentDrawRevision;
   setLoading(true, "Finding nearest road point...");
 
   try {
-    const res = await fetch("/api/planner/nearest", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        cityKey: state.cityKey,
-        lat,
-        lon: lng,
-      }),
-    });
-
-    if (!res.ok) throw new Error("Could not find a road near this point.");
-    const node = await res.json();
+    const node = await findRoadPoint(state.cityKey, lat, lng);
+    if (revision !== segmentDrawRevision) return;
     setLoading(false);
 
     if (state.drawStep === "start") {
@@ -842,24 +1007,9 @@ async function handleMapClick(e) {
 
       setLoading(true, "Calculating shortest route...");
 
-      // Request path between start and end nodes
-      const pathRes = await fetch("/api/planner/path", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cityKey: state.cityKey,
-          startNode: state.tempStartNode,
-          endNode: state.tempEndNode,
-        }),
-      });
-
+      const pathData = await findRoadPath(state.cityKey, state.tempStartNode, state.tempEndNode);
+      if (revision !== segmentDrawRevision) return;
       setLoading(false);
-
-      if (!pathRes.ok) {
-        throw new Error("Could not find a continuous road route between these two points. Try different locations.");
-      }
-
-      const pathData = await pathRes.json();
 
       state.tempPathCoords = pathData.coords;
       state.tempPathNodes = pathData.path;
@@ -877,6 +1027,7 @@ async function handleMapClick(e) {
       saveCurrentSegment(segName);
     }
   } catch (err) {
+    if (revision !== segmentDrawRevision) return;
     setLoading(false);
     showToast(err.message, true);
     // Keep in same drawing step so user can try clicking again
@@ -1118,7 +1269,11 @@ function deleteSegment(idx) {
 }
 
 // Call server to generate final route with segment efforts and detour rest periods
-async function generateRoute() {
+async function generateRoute({ fillElevation = false } = {}) {
+  const generateButton = document.getElementById("btn-generate-route");
+  const fetchElevationButton = document.getElementById("btn-fetch-elevation");
+  if (generateButton.disabled) return;
+
   if (state.segments.length === 0) {
     showToast("Please add at least one segment first.", true);
     return;
@@ -1126,9 +1281,12 @@ async function generateRoute() {
 
   const restKm = parseFloat(document.getElementById("rest-distance").value);
   const restMeters = restKm * 1000;
-  invalidateRoute();
+  if (!fillElevation) invalidateRoute();
+  const revision = routeRevision;
+  generateButton.disabled = true;
+  fetchElevationButton.disabled = true;
 
-  setLoading(true, "Synthesizing route with easy riding rest intervals...");
+  setLoading(true, fillElevation ? "Fetching missing elevations…" : "Synthesizing route with easy riding rest intervals...");
 
   try {
     const payload = {
@@ -1139,7 +1297,7 @@ async function generateRoute() {
         endNode: seg.endNode,
       })),
       restDistanceMeters: restMeters,
-      elevationOnline: document.getElementById("elevation-online").checked,
+      elevationOnline: fillElevation || document.getElementById("elevation-online").checked,
     };
 
     const res = await fetch("/api/planner/route", {
@@ -1149,7 +1307,7 @@ async function generateRoute() {
     });
 
     const data = await res.json();
-    setLoading(false);
+    if (revision !== routeRevision) return;
 
     if (!res.ok) throw new Error(data.error || "Failed to generate route.");
 
@@ -1164,11 +1322,17 @@ async function generateRoute() {
     document.getElementById("stat-rest-count").textContent = data.legs.filter((l) => l.type === "rest").length;
 
     document.getElementById("section-results").classList.remove("hidden");
+    const resultsTitle = document.getElementById("route-results-title");
+    resultsTitle.focus({ preventScroll: true });
+    resultsTitle.scrollIntoView({ block: "start", inline: "nearest" });
 
-    showToast("Route generated successfully! Check map and stats.");
+    if (!fillElevation) showToast("Route generated successfully! Check map and stats.");
   } catch (err) {
+    if (revision === routeRevision) showToast(err.message, true);
+  } finally {
     setLoading(false);
-    showToast(err.message, true);
+    generateButton.disabled = false;
+    fetchElevationButton.disabled = false;
   }
 }
 
@@ -1257,9 +1421,9 @@ function renderElevation(data) {
   document.getElementById("stat-elevation-coverage").textContent = `${summary.coveragePercent || 0}%`;
   const status = [];
   if (summary.available) {
-    status.push(`${summary.recordedPoints} samples from your rides; ${summary.terrainPoints} terrain samples.`);
-    if (summary.partial) status.push(`Partial climbing totals: comparable elevation covers ${summary.comparablePercent}% of the route. Source changes are excluded.`);
-  } else status.push("No elevation found for this route. Enable Open Topo Data to fill uncovered streets.");
+    status.push(`${summary.recordedPoints} samples from your rides · ${summary.terrainPoints} terrain samples.`);
+    if (summary.partial) status.push(`* Climbing totals are partial. Comparable elevation covers ${summary.comparablePercent}% of the route.`);
+  } else status.push("Elevation data is unavailable for this route.");
   status.push(...(summary.warnings || []));
   document.getElementById("elevation-status").textContent = status.join(" ");
   const list = document.getElementById("elevation-legs");
@@ -1279,13 +1443,23 @@ function renderElevation(data) {
     list.appendChild(row);
   });
   const container = document.getElementById("elevation-chart-container");
-  container.classList.toggle("hidden", !summary.available);
   const svg = document.getElementById("elevation-chart");
   svg.replaceChildren();
   svg.onpointermove = null;
   const points = data.legs.flatMap((leg) => leg.elevationProfile || []);
   const known = points.filter((p) => Number.isFinite(p.elevationMeters));
-  if (!known.length) return;
+  container.classList.toggle("hidden", known.length === 0);
+  const hasMissingElevations = known.length === 0 || known.length < points.length;
+  document.getElementById("elevation-fetch").classList.toggle("hidden", !hasMissingElevations || summary.onlineAllowed === false);
+  const slider = document.getElementById("elevation-cursor");
+  slider.oninput = null;
+  if (!known.length) {
+    if (state.elevationMarker) {
+      state.elevationMarker.remove();
+      state.elevationMarker = null;
+    }
+    return;
+  }
   const low = Math.min(...known.map((p) => p.elevationMeters));
   const high = Math.max(...known.map((p) => p.elevationMeters));
   const total = points.at(-1).distanceMeters || 1;
@@ -1324,7 +1498,6 @@ function renderElevation(data) {
     flush();
   });
   const cursor = element("line", { x1: 42, x2: 42, y1: 15, y2: 142, stroke: "#abb2bf", "stroke-dasharray": "3 3" });
-  const slider = document.getElementById("elevation-cursor");
   slider.max = points.length - 1;
   slider.value = 0;
   function inspect(index) {
@@ -1352,8 +1525,10 @@ function renderElevation(data) {
 }
 
 // Download the GPX File
-async function downloadGPX() {
-  if (state.routeLegs.length === 0) return;
+async function downloadGPX(legs = state.routeLegs) {
+  if (legs.length === 0) return;
+  const cityName = state.cityName;
+  const routeName = legs[0].type === "route" ? `${cityName} Click-to-Route` : `${cityName} Segment Planner Route`;
 
   setLoading(true, "Generating GPX file...");
 
@@ -1361,10 +1536,7 @@ async function downloadGPX() {
     const res = await fetch("/api/exports/gpx", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        legs: state.routeLegs,
-        routeName: `${state.cityName} Segment Planner Route`,
-      }),
+      body: JSON.stringify({ legs, routeName }),
     });
 
     if (!res.ok) throw new Error("Failed to export GPX.");
@@ -1373,7 +1545,7 @@ async function downloadGPX() {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${state.cityName.toLowerCase().replace(/[^a-z0-9]/g, "_")}_route.gpx`;
+    a.download = `${cityName.toLowerCase().replace(/[^a-z0-9]/g, "_")}_route.gpx`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1388,8 +1560,9 @@ async function downloadGPX() {
 }
 
 // Download the city SVG Map with Route Overlay
-async function downloadSVG() {
-  if (!state.cityKey) return;
+async function downloadSVG(legs = state.routeLegs) {
+  const cityKey = state.cityKey;
+  if (!cityKey || !legs.length) return;
 
   setLoading(true, "Rendering SVG map...");
 
@@ -1397,10 +1570,7 @@ async function downloadSVG() {
     const res = await fetch("/api/exports/svg", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        cityKey: state.cityKey,
-        legs: state.routeLegs,
-      }),
+      body: JSON.stringify({ cityKey, legs }),
     });
 
     if (!res.ok) throw new Error("Failed to export SVG.");
@@ -1409,7 +1579,7 @@ async function downloadSVG() {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `map_${state.cityKey}.svg`;
+    a.download = `map_${cityKey}.svg`;
     document.body.appendChild(a);
     a.click();
     a.remove();

@@ -223,6 +223,7 @@ function createElevationService(options = {}) {
   async function enrich(legs, cityKey, overlay, online = false) {
     const warnings = [],
       rides = rideData(cityKey, warnings);
+    const onlineAllowed = process.env.ELEVATION_ONLINE !== "false";
     let distanceOffset = 0;
     const allPoints = [];
     const spacing = Math.max(40, legs.reduce((sum, leg) => sum + leg.distance, 0) / 5000);
@@ -246,7 +247,7 @@ function createElevationService(options = {}) {
     const request = queue.then(() =>
       resolveDEM(
         allPoints.filter((p) => p.elevationMeters === null),
-        online && process.env.ELEVATION_ONLINE !== "false",
+        online && onlineAllowed,
         warnings,
       ),
     );
@@ -262,6 +263,7 @@ function createElevationService(options = {}) {
     const comparableDistanceMeters = legs.reduce((sum, leg) => sum + leg.elevationStats.comparableDistanceMeters, 0);
     const summary = {
       available,
+      onlineAllowed,
       ascentMeters: available ? legs.reduce((sum, leg) => sum + (leg.elevationStats.ascentMeters || 0), 0) : null,
       descentMeters: available ? legs.reduce((sum, leg) => sum + (leg.elevationStats.descentMeters || 0), 0) : null,
       recoveryAscentMeters: available ? legs.filter((leg) => leg.type === "rest").reduce((sum, leg) => sum + (leg.elevationStats.ascentMeters || 0), 0) : null,

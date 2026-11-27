@@ -58,6 +58,7 @@
               <button id="btn-zoom-gpx" class="btn btn-small btn-secondary">Zoom to track</button>
               <button id="btn-clear-gpx" class="btn btn-small btn-secondary">Clear track</button>
             </div>
+            <button id="btn-download-gpx-png" type="button" class="btn btn-small btn-success btn-block hidden">Download ride PNG</button>
             <div id="gpx-crop" class="hidden">
               <h3>Crop track</h3>
               <p class="elevation-help">Choose the first and last points to keep. Preview the retained section in purple.</p>
@@ -138,86 +139,90 @@
           </div>
         </section>
 
-        <!-- Step 2: Segment Planner -->
+        <!-- Step 2: Route Planner -->
         <section class="sidebar-section disabled" id="section-planner">
-          <h2 class="section-title"><span class="badge">2</span> Mark Strava Segments</h2>
+          <h2 class="section-title"><span class="badge">2</span> Plan a Route</h2>
+          <div class="cached-city-picker planner-mode-picker">
+            <label for="planner-mode">Planning mode</label>
+            <select id="planner-mode" disabled>
+              <option value="segments">Strava Segments</option>
+              <option value="points">Click-to-Route</option>
+            </select>
+          </div>
 
-          <!-- Selection State Controls -->
-          <div class="segment-controls">
-            <button id="btn-draw-segment" class="btn btn-action"><i data-lucide="plus"></i> Mark New Segment</button>
-            <div id="draw-instructions" class="draw-instructions-banner hidden">
-              <p><i data-lucide="info"></i> Click on the map to set the <strong>Start</strong> point, then click again to set the <strong>End</strong> point.</p>
-              <div class="draw-actions">
-                <span id="draw-status-text">Waiting for Start...</span>
-                <button id="btn-cancel-draw" class="btn btn-small btn-secondary">Cancel</button>
-              </div>
+          <div id="point-route-planner" class="hidden">
+            <p class="elevation-help">Click along the roads you want to ride, in order. The route extends from the last point with each click.</p>
+            <p id="point-route-status" class="elevation-help" aria-live="polite"></p>
+            <div class="gpx-actions">
+              <button type="button" id="btn-undo-route-point" class="btn btn-small btn-secondary" disabled>Undo last point</button>
+              <button type="button" id="btn-clear-point-route" class="btn btn-small btn-secondary" disabled>Clear route</button>
+            </div>
+            <div class="action-buttons">
+              <button type="button" id="btn-download-point-gpx" class="btn btn-success btn-block" disabled><i data-lucide="download"></i> Download GPX File</button>
+              <button type="button" id="btn-download-point-svg" class="btn btn-outline btn-block" disabled><i data-lucide="file-image"></i> Download SVG Map</button>
             </div>
           </div>
 
-          <!-- Active Segments List -->
-          <div class="segments-container">
-            <h3 class="container-subtitle">Your Segments</h3>
-            <div id="segments-list" class="segments-list">
-              <div class="empty-state">
-                <i data-lucide="map-pin" class="empty-icon"></i>
-                <p>No segments added yet. Click "Mark New Segment" above to select a section of street on the map.</p>
+          <div id="segment-planner">
+            <!-- Selection State Controls -->
+            <div class="segment-controls">
+              <button id="btn-draw-segment" class="btn btn-action"><i data-lucide="plus"></i> Mark New Segment</button>
+              <div id="draw-instructions" class="draw-instructions-banner hidden">
+                <p><i data-lucide="info"></i> Click on the map to set the <strong>Start</strong> point, then click again to set the <strong>End</strong> point.</p>
+                <div class="draw-actions">
+                  <span id="draw-status-text">Waiting for Start...</span>
+                  <button id="btn-cancel-draw" class="btn btn-small btn-secondary">Cancel</button>
+                </div>
               </div>
             </div>
-          </div>
 
-          <!-- Rest Options -->
-          <div class="rest-settings">
-            <h3 class="container-subtitle">Rest Options</h3>
-            <div class="rest-input-group">
-              <label for="rest-distance">Recovery Easy Ride Distance:</label>
-              <div class="rest-slider-container">
-                <input type="range" id="rest-distance" min="0.2" max="5.0" step="0.1" value="1.0" />
-                <span class="slider-value"><strong id="rest-distance-val">1.0</strong> km</span>
+            <!-- Active Segments List -->
+            <div class="segments-container">
+              <h3 class="container-subtitle">Your Segments</h3>
+              <div id="segments-list" class="segments-list">
+                <div class="empty-state">
+                  <i data-lucide="map-pin" class="empty-icon"></i>
+                  <p>No segments added yet. Click "Mark New Segment" above to select a section of street on the map.</p>
+                </div>
               </div>
             </div>
+
+            <!-- Rest Options -->
+            <div class="rest-settings">
+              <h3 class="container-subtitle">Rest Options</h3>
+              <div class="rest-input-group">
+                <label for="rest-distance">Recovery Easy Ride Distance:</label>
+                <div class="rest-slider-container">
+                  <input type="range" id="rest-distance" min="0" max="5.0" step="0.1" value="1.0" />
+                  <span class="slider-value"><strong id="rest-distance-val">1.0</strong> km</span>
+                </div>
+              </div>
+            </div>
+
+            <label class="elevation-option">
+              <input type="checkbox" id="elevation-online" />
+              <span>Fill elevation gaps with Open Topo Data</span>
+            </label>
+            <p class="elevation-help">Recorded rides and cached terrain work offline. Enabling this sends uncovered route coordinates to Open Topo Data.</p>
+
+            <button id="btn-generate-route" class="btn btn-primary btn-block"><i data-lucide="sparkles"></i> Generate Rest Route</button>
           </div>
-
-          <label class="elevation-option">
-            <input type="checkbox" id="elevation-online" />
-            <span>Fill elevation gaps with Open Topo Data</span>
-          </label>
-          <p class="elevation-help">Recorded rides and cached terrain work offline. Enabling this sends uncovered route coordinates to Open Topo Data.</p>
-
-          <button id="btn-generate-route" class="btn btn-primary btn-block"><i data-lucide="sparkles"></i> Generate Rest Route</button>
         </section>
 
         <!-- Step 3: Route Results -->
         <section class="sidebar-section hidden" id="section-results">
-          <h2 class="section-title"><span class="badge">3</span> Planned Route</h2>
+          <h2 class="section-title" id="route-results-title" tabindex="-1"><span class="badge">3</span> Planned Route</h2>
 
           <div class="results-grid">
             <div class="stat-card">
               <span class="stat-title">Total Distance</span>
               <span class="stat-value" id="stat-total-dist">0.0 km</span>
             </div>
-            <div class="stat-card">
-              <span class="stat-title">Segment Efforts</span>
-              <span class="stat-value text-orange" id="stat-segment-dist">0.0 km</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-title">Easy Recovery</span>
-              <span class="stat-value text-blue" id="stat-rest-dist">0.0 km</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-title">Rest Intervals</span>
-              <span class="stat-value" id="stat-rest-count">0</span>
-            </div>
+            <div class="stat-card"><span class="stat-title">Total Climbing</span><span class="stat-value" id="stat-ascent">—</span></div>
           </div>
 
           <div class="elevation-results">
-            <h3 class="container-subtitle">Elevation</h3>
-            <div class="results-grid">
-              <div class="stat-card"><span class="stat-title">Ascent</span><span class="stat-value" id="stat-ascent">—</span></div>
-              <div class="stat-card"><span class="stat-title">Descent</span><span class="stat-value" id="stat-descent">—</span></div>
-              <div class="stat-card"><span class="stat-title">Recovery Ascent</span><span class="stat-value text-blue" id="stat-recovery-ascent">—</span></div>
-              <div class="stat-card"><span class="stat-title">Elevation Coverage</span><span class="stat-value" id="stat-elevation-coverage">—</span></div>
-            </div>
-            <p id="elevation-status" class="elevation-help" aria-live="polite"></p>
+            <h3 class="container-subtitle">Elevation Profile</h3>
             <div id="elevation-chart-container" class="hidden">
               <svg id="elevation-chart" viewBox="0 0 360 170" role="img" aria-label="Route elevation profile: orange efforts, blue recovery"></svg>
               <div class="elevation-legend"><span class="effort-key">Effort</span><span class="recovery-key">Recovery</span><span>Gaps = unknown or source change</span></div>
@@ -227,12 +232,26 @@
               <label class="elevation-option"><input id="gradient-colours" type="checkbox" /><span>Colour map by sustained gradient</span></label>
               <p class="elevation-help">Green: downhill / flat · amber: 3–6% · red: above 6%. Unmeasured sections keep effort/recovery colours.</p>
             </div>
+            <p id="elevation-status" class="elevation-help" aria-live="polite"></p>
+            <div id="elevation-fetch" class="hidden">
+              <p id="elevation-fetch-help" class="elevation-help">This sends uncovered route coordinates to Open Topo Data.</p>
+              <button type="button" id="btn-fetch-elevation" class="btn btn-secondary btn-small" aria-describedby="elevation-fetch-help">Fetch missing elevations</button>
+            </div>
             <div id="elevation-legs" class="elevation-leg-list"></div>
             <p class="elevation-attribution">
               Terrain: <a href="https://www.opentopodata.org/" target="_blank" rel="noopener">Open Topo Data</a> /
               <a href="https://www.earthdata.nasa.gov/data/instruments/srtm" target="_blank" rel="noopener">SRTM</a>. Recorded heights: your Strava GPX exports. All heights and
               gradients are estimates.
             </p>
+          </div>
+
+          <div class="results-grid">
+            <div class="stat-card"><span class="stat-title">Segment Efforts</span><span class="stat-value text-orange" id="stat-segment-dist">0.0 km</span></div>
+            <div class="stat-card"><span class="stat-title">Easy Recovery</span><span class="stat-value text-blue" id="stat-rest-dist">0.0 km</span></div>
+            <div class="stat-card"><span class="stat-title">Rest Intervals</span><span class="stat-value" id="stat-rest-count">0</span></div>
+            <div class="stat-card"><span class="stat-title">Descent</span><span class="stat-value" id="stat-descent">—</span></div>
+            <div class="stat-card"><span class="stat-title">Recovery Ascent</span><span class="stat-value text-blue" id="stat-recovery-ascent">—</span></div>
+            <div class="stat-card"><span class="stat-title">Elevation Coverage</span><span class="stat-value" id="stat-elevation-coverage">—</span></div>
           </div>
 
           <div class="action-buttons">
@@ -265,6 +284,7 @@
     <!-- App JS -->
     <script src="js/heatmap.js"></script>
     <script src="js/gpx-crop.js"></script>
+    <script src="js/gpx-png.js"></script>
     <script src="js/app.js"></script>
   </body>
 </html>
