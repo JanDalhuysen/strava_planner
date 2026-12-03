@@ -756,7 +756,7 @@ class Graph {
       routeSvg += `  <!-- Route Overlay -->\n  <g class="route-overlay">\n`;
       for (let i = 0; i < routeData.legs.length; i++) {
         const leg = routeData.legs[i];
-        const isSegment = leg.type === "segment";
+        const isSolid = leg.type === "segment" || leg.type === "route";
 
         let d = "";
         let active = false;
@@ -769,10 +769,10 @@ class Graph {
         }
 
         if (d) {
-          const strokeColor = isSegment ? "#FF5722" : "#2196F3";
-          const strokeWidth = isSegment ? "5" : "3.5";
-          const dashArray = isSegment ? "none" : "6,4";
-          const legName = isSegment ? `Segment: ${leg.name}` : `Rest Period (${(leg.distance / 1000).toFixed(2)} km)`;
+          const strokeColor = isSolid ? "#FF5722" : "#2196F3";
+          const strokeWidth = isSolid ? "5" : "3.5";
+          const dashArray = isSolid ? "none" : "6,4";
+          const legName = leg.type === "route" ? leg.name || "Route" : isSolid ? `Segment: ${leg.name}` : `Rest Period (${(leg.distance / 1000).toFixed(2)} km)`;
 
           routeSvg += `    <path d="${d.trim()}" stroke="${strokeColor}" stroke-width="${strokeWidth}" stroke-dasharray="${dashArray}" fill="none" stroke-linecap="round" stroke-linejoin="round" class="route-leg" data-leg="${escapeHtml(legName)}">\n`;
           routeSvg += `      <title>${escapeHtml(legName)}</title>\n`;
@@ -782,7 +782,9 @@ class Graph {
       routeSvg += `  </g>\n  <!-- Route Markers -->\n  <g class="route-markers">\n`;
       let markerNum = 1;
       for (const leg of routeData.legs) {
-        if (leg.type === "segment") {
+        if (leg.type === "segment" || leg.type === "route") {
+          const label = leg.type === "route" ? "Route" : `Segment: ${escapeHtml(leg.name)}`;
+          const markerPrefix = leg.type === "route" ? "" : markerNum++;
           const startNodeId = leg.path[0];
           const endNodeId = leg.path[leg.path.length - 1];
           const pStart = getProjectedNode(startNodeId);
@@ -792,8 +794,8 @@ class Graph {
             const { x, y } = toSvgCoords(pStart.x, pStart.y);
             routeSvg += `    <g class="marker marker-start" transform="translate(${x.toFixed(1)}, ${y.toFixed(1)})">\n`;
             routeSvg += `      <circle r="12" fill="#E65100" stroke="#FFFFFF" stroke-width="2"/>\n`;
-            routeSvg += `      <text y="4" text-anchor="middle" fill="#FFFFFF" font-family="system-ui, sans-serif" font-weight="bold" font-size="10">${markerNum}S</text>\n`;
-            routeSvg += `      <title>Start of Segment: ${escapeHtml(leg.name)}</title>\n`;
+            routeSvg += `      <text y="4" text-anchor="middle" fill="#FFFFFF" font-family="system-ui, sans-serif" font-weight="bold" font-size="10">${markerPrefix}S</text>\n`;
+            routeSvg += `      <title>Start of ${label}</title>\n`;
             routeSvg += `    </g>\n`;
           }
 
@@ -801,11 +803,10 @@ class Graph {
             const { x, y } = toSvgCoords(pEnd.x, pEnd.y);
             routeSvg += `    <g class="marker marker-end" transform="translate(${x.toFixed(1)}, ${y.toFixed(1)})">\n`;
             routeSvg += `      <circle r="12" fill="#FF5722" stroke="#FFFFFF" stroke-width="2"/>\n`;
-            routeSvg += `      <text y="4" text-anchor="middle" fill="#FFFFFF" font-family="system-ui, sans-serif" font-weight="bold" font-size="10">${markerNum}E</text>\n`;
-            routeSvg += `      <title>End of Segment: ${escapeHtml(leg.name)}</title>\n`;
+            routeSvg += `      <text y="4" text-anchor="middle" fill="#FFFFFF" font-family="system-ui, sans-serif" font-weight="bold" font-size="10">${markerPrefix}E</text>\n`;
+            routeSvg += `      <title>End of ${label}</title>\n`;
             routeSvg += `    </g>\n`;
           }
-          markerNum++;
         }
       }
       routeSvg += `  </g>\n`;

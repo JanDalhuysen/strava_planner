@@ -1,4 +1,5 @@
 function generateGPX(legs, routeName = "Strava Segment Route") {
+  const pointRoute = legs[0]?.type === "route";
   const trkpts = [];
 
   for (const leg of legs) {
@@ -20,19 +21,19 @@ function generateGPX(legs, routeName = "Strava Segment Route") {
 <gpx version="1.1" creator="Strava Segment Route Planner" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
   <metadata>
     <name>${escapeXml(routeName)}</name>
-    <desc>Planned route connecting segments with targeted rest periods</desc>
+    <desc>${pointRoute ? "Route planned by connecting map points along roads" : "Planned route connecting segments with targeted rest periods"}</desc>
     <time>${new Date().toISOString()}</time>
   </metadata>
   <trk>
     <name>${escapeXml(routeName)}</name>
-    <desc>Route with segments and rest sections</desc>
+    <desc>${pointRoute ? "Click-to-Route" : "Route with segments and rest sections"}</desc>
     <trkseg>
 `;
 
   for (const pt of trkpts) {
     gpxContent += `      <trkpt lat="${pt.lat.toFixed(6)}" lon="${pt.lon.toFixed(6)}">\n`;
     if (Number.isFinite(pt.elevation)) gpxContent += `        <ele>${pt.elevation.toFixed(1)}</ele>\n`;
-    gpxContent += `        <desc>${pt.type === "segment" ? "Effort Segment" : "Rest Period"}</desc>\n`;
+    if (pt.type !== "route") gpxContent += `        <desc>${pt.type === "segment" ? "Effort Segment" : "Rest Period"}</desc>\n`;
     gpxContent += `      </trkpt>\n`;
   }
 
