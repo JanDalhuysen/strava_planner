@@ -2,6 +2,7 @@ node_modules
 
 tmp
 temp
+
 .env
 .env.*
 !.env.example
@@ -16,7 +17,7 @@ data/elevation/
 data/ride-atlas/
 data/ride-totals/
 
+*.gpx
 
-
-
-OpenRoomFinder
+codex-session-*.md
+copilot-session-*.md

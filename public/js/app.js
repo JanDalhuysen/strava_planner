@@ -70,6 +70,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Bind UI Events
   setupEventListeners();
+  const openPostcard = GpxPostcard.bind(downloadGpxViewerFile);
+  document.getElementById("btn-open-postcard").addEventListener("click", () => openPostcard(state.openedGpx));
+  GpxReplay.bind(parseGpxFile, downloadGpxViewerFile);
   loadCachedCities();
   loadDownloadedGpx();
 });
@@ -539,7 +542,7 @@ async function openGpx(name, file) {
     const trackPoints = gpx.paths.flat();
     map.fitBounds(state.gpxBounds, { padding: [35, 35], maxZoom: 16 });
     document.getElementById("gpx-file-name").textContent = name;
-    document.getElementById("btn-download-gpx-png").classList.toggle("hidden", !gpx.paths.some((path) => path.length > 1));
+    document.getElementById("gpx-visual-exports").classList.toggle("hidden", !gpx.paths.some((path) => path.length > 1));
     document.getElementById("gpx-summary").textContent =
       `${(gpx.distanceMeters / 1000).toFixed(2)} km · ${gpx.pointCount.toLocaleString()} points · ${gpx.paths.length} track / route section${gpx.paths.length === 1 ? "" : "s"}`;
     document.getElementById("gpx-details").classList.remove("hidden");

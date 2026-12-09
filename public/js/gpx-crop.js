@@ -12,6 +12,11 @@ window.GpxCrop = (() => {
     ].flatMap(([container, child]) => elements(doc, container).flatMap((section) => Array.from(section.children).filter((el) => el.namespaceURI === ns && el.localName === child)));
   }
 
+  function pointTime(element) {
+    const time = Array.from(element?.children || []).find((node) => node.localName === "time" && node.namespaceURI === element.namespaceURI);
+    return Date.parse(time?.textContent.trim() || "");
+  }
+
   function crop(doc, start, end) {
     const result = doc.cloneNode(true);
     const all = points(result);
@@ -43,5 +48,5 @@ window.GpxCrop = (() => {
     return new XMLSerializer().serializeToString(result);
   }
 
-  return { points, crop };
+  return { points, crop, pointTime };
 })();

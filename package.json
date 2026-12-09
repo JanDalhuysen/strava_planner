@@ -12,7 +12,7 @@
     "compare:elevation": "node scripts/compare-elevation.js",
     "compare:devices": "node scripts/compare-devices.js",
     "analyse:atlas": "node scripts/ride-atlas.js",
-    "test": "node --test",
+    "test": "node --test \"test/**/*.test.js\" \"test/**/*.test.mjs\"",
     "start": "node server.js"
   },
   "repository": {
@@ -32,7 +32,7 @@
   "homepage": "https://github.com/JanDalhuysen/strava_planner#readme",
   "devDependencies": {
     "playwright": "^1.63.0",
-    "prettier": "^3.9.9"
+    "prettier": "^3.10.2"
   },
   "dependencies": {
     "express": "^5.2.1"

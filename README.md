@@ -15,6 +15,10 @@
 - **Click Generate Rest Route to generate the route. The application will then display the route on the map and will also provide a GPX file that you can download and use with your
   cycling computer.**
 
+To plan a continuous ride, load a city's roads and select **Click-to-Route** under **Planning mode**. Click the start, then click along the roads you want to ride in order.
+Each click snaps to a road and extends the route. After two connected points, use **Download GPX File** or **Download SVG Map** in the same panel. **Undo last point** removes the
+last point and its connection, and **Clear route** starts a fresh draft.
+
 ## Running the Application
 
 Requires Node.js 22 or newer.
@@ -50,6 +54,19 @@ the full track remains faintly visible for reference. Endpoint timestamps, retai
 the full selection. **Save cropped GPX** downloads a new `_cropped.gpx` file, keeping original timestamps, elevation, heart rate, cadence and other point extensions. The source
 file stays unchanged, separate sections stay separate, and waypoints remain included. Files containing only waypoints cannot be cropped. This all happens locally in your browser.
 Cropping does not guarantee that Strava will accept a corrected activity as a new upload; it may still recognise it as a duplicate.
+
+**Download ride PNG** exports the opened track or route as a 1200 × 1200 transparent image with an orange outline, GPX distance, elapsed time and ride date. Elapsed time runs from the
+first to the last recorded timestamp and includes stops. The date comes from a Strava download filename or the GPX timestamps in your browser's time zone. To export a cropped ride,
+save and open the cropped GPX first.
+
+**Make ride postcard** pairs the opened GPX with a photo from your computer. Choose the overlay corner and a 4:5 portrait or 9:16 story crop, then download a PNG with the orange
+route, ride date, GPX distance, and elapsed time. The browser processes the photo locally.
+
+## Ride replay video
+
+Open **Ride Replay → Make replay video**. Load a month of downloaded rides or choose several local GPX files. The 20-second portrait preview draws each track in recorded order on
+the same map and brightens overlapping roads as rides accumulate. Use the playback slider to inspect a ride, or choose **Download video** and keep the tab visible while the browser
+records. The export is 1080 × 1920 at up to 30 fps. The browser selects MP4 or WebM based on its available encoder. The month picker uses dates in downloaded GPX filenames.
 
 ## Personal heatmap
 
@@ -190,15 +207,17 @@ npm run strava:gpx -- --dry-run --limit 30
 npm run strava:gpx -- --limit 30
 ```
 
-The script starts at **Training → My Activities**, follows next-page links, and stops at 30 verified matches or 20 list pages. It relies on that list's newest-first order; check
-that order in Strava before running. It reads each activity's device field and the selected visibility in its edit form. It never submits or changes that form. Only a Wahoo device
-and **Everyone** visibility qualify. It deliberately does not filter by sport or activity title, so titles such as “Evening Ride” qualify too. Set the Strava website language to
-English. Missing or unfamiliar device, visibility, or date fields cause a skip with a reason in the report.
+The script starts at **Training → My Activities**, follows next-page links, and defaults to a cap of 30 verified matches or 20 list pages. It reads each activity's device field and
+the selected visibility in its edit form. It defaults to Wahoo devices and **Everyone** visibility. Add `--include-private` to also include your **Followers** and **Only You**
+activities, and `--rides-only` to select cycling activities by their Strava sport. Use `--since YYYY-MM-DD` and `--until YYYY-MM-DD` for an inclusive date range. With a start date
+and the list sorted newest first, the script stops once it reaches older activities. Set the Strava website language to English and use `--date-order dmy` if the site displays
+numeric dates with the day first.
 
-Files are saved as `ride_exports/YYYY-MM-DD_ACTIVITY_ID.gpx`. Existing files with GPX track points are reused and count toward the batch limit; failures are recorded and return a
-nonzero exit code. The limit counts verified matches, including failed exports, so consult the report for the actual download count. Every run writes a `batch-*.json` report in the
-output folder, including dry runs. Unknown fields, unavailable GPS exports, and website layout changes can produce fewer than 30 files. An empty result also returns a nonzero exit
-code. The script spaces inspections by one second and stops on authentication/access/rate-limit errors.
+Files are saved as `ride_exports/YYYY-MM-DD_ACTIVITY_ID.gpx`. The script scans the output folder before opening Strava and reuses valid GPX files by activity ID, so multiple rides
+on the same date are handled separately. Existing matches count toward the batch limit. Failures are recorded and return a nonzero exit code. The limit counts verified matches,
+including failed exports, so consult the report for the actual download count. Every run writes a `batch-*.json` report in the output folder, including dry runs. Unknown fields,
+unavailable GPS exports, and website layout changes can produce fewer than 30 files. An empty result also returns a nonzero exit code. The script spaces inspections by one second
+and stops on authentication/access/rate-limit errors.
 
 Use `--headed` to see a batch, `--max-pages 50` to search further, or `--out "path/to/gpx"` for another folder. On Windows or WSL, run login and downloads in an environment that
 can open a browser window. To use installed Chrome instead of bundled Chromium, add `--channel chrome` to **both** commands; `--channel msedge` also works. Run

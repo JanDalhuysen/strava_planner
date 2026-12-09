@@ -58,7 +58,10 @@
               <button id="btn-zoom-gpx" class="btn btn-small btn-secondary">Zoom to track</button>
               <button id="btn-clear-gpx" class="btn btn-small btn-secondary">Clear track</button>
             </div>
-            <button id="btn-download-gpx-png" type="button" class="btn btn-small btn-success btn-block hidden">Download ride PNG</button>
+            <div id="gpx-visual-exports" class="gpx-actions hidden">
+              <button id="btn-download-gpx-png" type="button" class="btn btn-small btn-success">Download ride PNG</button>
+              <button id="btn-open-postcard" type="button" class="btn btn-small btn-secondary">Make ride postcard</button>
+            </div>
             <div id="gpx-crop" class="hidden">
               <h3>Crop track</h3>
               <p class="elevation-help">Choose the first and last points to keep. Preview the retained section in purple.</p>
@@ -101,6 +104,11 @@
             </div>
             <p class="elevation-help">Each file counts once per stretch. Frequency is estimated from GPS tracks; nearby roads can overlap.</p>
           </div>
+        </section>
+
+        <section class="sidebar-section" id="section-replay">
+          <h2 class="section-title"><i data-lucide="film"></i> Ride Replay</h2>
+          <button id="btn-open-replay" type="button" class="btn btn-outline btn-block">Make replay video</button>
         </section>
 
         <!-- Step 1: City Search -->
@@ -278,6 +286,58 @@
       </main>
     </div>
 
+    <dialog id="ride-postcard" class="ride-media-dialog" aria-labelledby="postcard-title">
+      <div class="ride-media-header">
+        <h2 id="postcard-title">Ride postcard</h2>
+        <form method="dialog"><button class="btn btn-small btn-secondary">Close</button></form>
+      </div>
+      <div class="ride-media-body">
+        <div class="ride-media-controls">
+          <label for="postcard-photo">Ride photo</label>
+          <input id="postcard-photo" type="file" accept="image/*" />
+          <label for="postcard-format">Image size</label>
+          <select id="postcard-format">
+            <option value="1350">Portrait · 4:5</option>
+            <option value="1920">Story · 9:16</option>
+          </select>
+          <label for="postcard-position">Route overlay</label>
+          <select id="postcard-position">
+            <option value="bottom-left">Bottom left</option>
+            <option value="bottom-right">Bottom right</option>
+            <option value="top-left">Top left</option>
+            <option value="top-right">Top right</option>
+          </select>
+          <p id="postcard-status" class="elevation-help" role="status"></p>
+          <button id="btn-download-postcard" type="button" class="btn btn-small btn-success" disabled>Download postcard PNG</button>
+        </div>
+        <canvas id="postcard-canvas" class="ride-media-preview hidden" aria-label="Ride postcard preview"></canvas>
+      </div>
+    </dialog>
+
+    <dialog id="ride-replay" class="ride-media-dialog" aria-labelledby="replay-title">
+      <div class="ride-media-header">
+        <h2 id="replay-title">Ride replay</h2>
+        <form method="dialog"><button class="btn btn-small btn-secondary">Close</button></form>
+      </div>
+      <div class="ride-media-body">
+        <div class="ride-media-controls">
+          <label for="replay-month">Downloaded rides by month</label>
+          <input id="replay-month" type="month" />
+          <button id="btn-load-replay" type="button" class="btn btn-small btn-secondary">Load month</button>
+          <button id="btn-choose-replay" type="button" class="btn btn-small btn-secondary">Choose GPX files…</button>
+          <input id="replay-files" class="hidden" type="file" accept=".gpx,application/gpx+xml" multiple aria-label="Choose GPX files for your replay" />
+          <p id="replay-status" class="elevation-help" role="status"></p>
+          <div id="replay-player" class="ride-media-controls hidden">
+            <label for="replay-time">Playback position</label>
+            <input id="replay-time" type="range" min="0" max="20000" step="50" value="0" />
+            <button id="btn-play-replay" type="button" class="btn btn-small btn-secondary">Play</button>
+            <button id="btn-download-replay" type="button" class="btn btn-small btn-success">Download video</button>
+          </div>
+        </div>
+        <canvas id="replay-canvas" class="ride-media-preview hidden" aria-label="Ride replay preview"></canvas>
+      </div>
+    </dialog>
+
     <!-- Leaflet JS -->
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
@@ -285,6 +345,8 @@
     <script src="js/heatmap.js"></script>
     <script src="js/gpx-crop.js"></script>
     <script src="js/gpx-png.js"></script>
+    <script src="js/gpx-postcard.js"></script>
+    <script src="js/gpx-replay.js"></script>
     <script src="js/app.js"></script>
   </body>
 </html>

@@ -134,6 +134,91 @@ test("downloaded GPX browsing and local file picker", async (t) => {
       ]);
       assert.equal(await page.evaluate(() => state.routeLegs[0].name), "Planned route");
     });
+    await t.test("downloads a transparent ride PNG with elapsed time, date and disconnected sections", async () => {
+      const track =
+        '<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg><trkpt lat="0" lon="0"><time>2026-11-01T23:00:00Z</time></trkpt><trkpt lat="0" lon="0.001"/></trkseg><trkseg><trkpt lat="0" lon="0.003"/><trkpt lat="0" lon="0.004"><time>2026-11-02T00:01:01Z</time></trkpt></trkseg></trk></gpx>';
+      await page.setInputFiles("#gpx-file-input", { name: "2026-11-02_123.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(track) });
+      await page.waitForFunction(() => document.getElementById("gpx-file-name").textContent === "2026-11-02_123.gpx");
+      const stats = await page.evaluate(() => GpxPng.rideStats(state.openedGpx.gpx, state.openedGpx.name));
+      assert.equal(stats.date, "2026-11-02");
+      assert.equal(stats.elapsedMs, 3661000);
+      assert.equal((stats.distanceMeters / 1000).toFixed(2), "0.22");
+
+      const downloading = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Download ride PNG" }).click();
+      const download = await downloading;
+      assert.equal(download.suggestedFilename(), "2026-11-02_123.png");
+      const base64 = await readFile(await download.path(), "base64");
+      const pixels = await page.evaluate(async (base64) => {
+        const response = await fetch("data:image/png;base64," + base64);
+        const bitmap = await createImageBitmap(await response.blob());
+        const canvas = document.createElement("canvas");
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(bitmap, 0, 0);
+        const pixel = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data);
+        return { size: [bitmap.width, bitmap.height], outside: pixel(0, 0), gap: pixel(600, 459), track: pixel(200, 459) };
+      }, base64);
+      assert.deepEqual(pixels, { size: [1200, 1200], outside: [0, 0, 0, 0], gap: [0, 0, 0, 0], track: [255, 100, 40, 255] });
+
+      await page.setInputFiles("#gpx-file-input", { name: "waypoint.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from('<gpx><wpt lat="0" lon="0"/></gpx>') });
+      await page.waitForFunction(() => document.getElementById("gpx-file-name").textContent === "waypoint.gpx");
+      assert.equal(await page.getByRole("button", { name: "Download ride PNG" }).isVisible(), false);
+    });
+    await t.test("exports a local photo with the ride overlay in the selected corner and crop", async () => {
+      await page.selectOption("#downloaded-gpx-select", "2026-10-07_123.gpx");
+      await page.click("#btn-open-downloaded-gpx");
+      await page.getByRole("button", { name: "Make ride postcard" }).click();
+      const base64 = await page.evaluate(() => {
+        const photo = document.createElement("canvas");
+        photo.width = photo.height = 640;
+        const ctx = photo.getContext("2d");
+        ctx.fillStyle = "#397b9f";
+        ctx.fillRect(0, 0, 640, 640);
+        return photo.toDataURL().split(",")[1];
+      });
+      const requests = [];
+      const capture = (request) => requests.push(request.method());
+      page.on("request", capture);
+      await page.setInputFiles("#postcard-photo", { name: "ride.png", mimeType: "image/png", buffer: Buffer.from(base64, "base64") });
+      await page.locator("#postcard-canvas").waitFor();
+      await page.selectOption("#postcard-format", "1920");
+      await page.selectOption("#postcard-position", "top-right");
+      const pixels = await page.locator("#postcard-canvas").evaluate((canvas) => {
+        const ctx = canvas.getContext("2d");
+        const at = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data);
+        return { photo: at(150, 150), overlay: at(955, 148), bottom: at(955, 1730) };
+      });
+      assert.deepEqual(pixels.photo, [57, 123, 159, 255]);
+      assert.deepEqual(pixels.bottom, pixels.photo);
+      assert.notDeepEqual(pixels.overlay, pixels.photo);
+      const downloading = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Download postcard PNG" }).click();
+      const download = await downloading;
+      assert.equal(download.suggestedFilename(), "2026-10-07_123-postcard.png");
+      const png = await readFile(await download.path());
+      assert.equal(png.readUInt32BE(16), 1080);
+      assert.equal(png.readUInt32BE(20), 1920);
+      page.off("request", capture);
+      assert.deepEqual(requests, []);
+      await page.getByRole("dialog", { name: "Ride postcard" }).getByRole("button", { name: "Close" }).click();
+    });
+    await t.test("loads a downloaded month into the portrait replay and seeks to the summary", async () => {
+      await page.getByRole("button", { name: "Make replay video" }).click();
+      await page.locator("#replay-month").fill("2026-10");
+      await page.getByRole("button", { name: "Load month" }).click();
+      await page.waitForFunction(() => document.getElementById("replay-status").textContent.startsWith("1 ride loaded."));
+      const canvas = page.locator("#replay-canvas");
+      const before = await canvas.evaluate((canvas) => canvas.toDataURL());
+      await page.locator("#replay-time").evaluate((slider) => {
+        slider.value = slider.max;
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      assert.deepEqual(await canvas.evaluate((canvas) => [canvas.width, canvas.height]), [1080, 1920]);
+      assert.notEqual(await canvas.evaluate((canvas) => canvas.toDataURL()), before);
+      await page.getByRole("dialog", { name: "Ride replay" }).getByRole("button", { name: "Close" }).click();
+    });
     await t.test("the Browse button opens a picker and local files stay in the browser", async () => {
       const gpxRequests = [];
       const capture = (request) => {
