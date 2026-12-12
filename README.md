@@ -42,6 +42,9 @@ Run regression checks with `npm test`. They use synthetic road networks and a lo
 For a different port, copy `.env.example` to `.env` and run `node --env-file=.env server.js`. A plain `npm start` uses the process environment and does not load `.env`
 automatically.
 
+The map opens in **Dark** mode. Choose **Original** to see the standard OpenStreetMap colours. The switch only affects the base map.
+Use the shortcuts at the top of the sidebar to jump to GPX, Heatmap, Replay or Plan route. On narrow phones, scroll the controls below the map.
+
 ## Open a GPX file
 
 Use **Open GPX** in the sidebar to select a downloaded activity from `ride_exports`, then click **Open selected**. **Refresh** picks up newly downloaded files. Alternatively,
@@ -73,7 +76,7 @@ records. The export is 1080 × 1920 at up to 30 fps. The browser selects MP4 or 
 In **Personal Heatmap**, click **Load all downloaded GPX** to combine every GPX in `ride_exports`. Click it again after downloading more rides to rebuild the heatmap. **Choose GPX
 files...** lets you select several files elsewhere on your computer; these stay in your browser.
 
-Light orange lines show less frequently ridden stretches; dark brown lines show the most frequent ones. Each GPX file counts once per location, so dense recordings, stops, and
+Line width increases with frequency, from thin blue through green to thick red. Each GPX file counts once per location, so dense recordings, stops, and
 repeat laps within a file do not inflate the count. The legend shows the highest number of files covering a stretch. Colours are relative to the selected files. Use **Show
 heatmap**, **Zoom to heatmap**, or **Clear heatmap** to control the overlay. Your segments and planned route remain available.
 
@@ -268,7 +271,7 @@ npm run import:elevation -- ride_exports W_761712072
 This rebuilds the elevation sidecar from that folder. To retain the previous ten rides as well, put both batches in the same input folder before importing.
 
 The generated route now includes an elevation profile, ascent/descent, recovery ascent, per-leg climbing summaries, and an optional map gradient overlay. Hover over the profile or
-use its slider to highlight the corresponding map point. Efforts are orange and recovery sections are blue. GPX downloads include sampled track points and `<ele>` values wherever
+use its slider to highlight the corresponding map point. Efforts are green and recovery sections are blue. GPX downloads include sampled track points and `<ele>` values wherever
 elevation is known.
 
 Import GPX recordings after downloading the city's road network:

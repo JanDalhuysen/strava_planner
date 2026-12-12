@@ -67,6 +67,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Initialize Map
   initMap();
+  setupNavigation();
+  setupMapStyle();
 
   // Bind UI Events
   setupEventListeners();
@@ -77,6 +79,41 @@ document.addEventListener("DOMContentLoaded", () => {
   loadDownloadedGpx();
 });
 
+function setupNavigation() {
+  const sidebar = document.querySelector(".sidebar");
+  const links = [...sidebar.querySelectorAll(".shortcuts a")];
+  const sections = links.map((link) => document.querySelector(link.hash));
+  function update() {
+    const bottom = sidebar.scrollTop + sidebar.clientHeight >= sidebar.scrollHeight - 1;
+    let active = Math.max(
+      0,
+      sections.findLastIndex((section) => section.offsetTop <= sidebar.scrollTop + 55),
+    );
+    if (bottom && sidebar.scrollTop > 0) {
+      const target = links.findIndex((link) => link.hash === location.hash);
+      active = target >= 0 && sections[target].offsetTop >= sidebar.scrollTop + 47 ? target : links.length - 1;
+    }
+    links.forEach((link, index) => {
+      if (index === active) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    });
+  }
+  sidebar.addEventListener("scroll", update);
+  window.addEventListener("hashchange", update);
+  new ResizeObserver(update).observe(sidebar);
+  update();
+}
+
+function setupMapStyle() {
+  const styles = document.querySelectorAll("[data-map]");
+  for (const button of styles) {
+    button.addEventListener("click", () => {
+      map.getContainer().classList.toggle("original", button.dataset.map === "original");
+      for (const option of styles) option.setAttribute("aria-pressed", String(option === button));
+    });
+  }
+}
+
 // Initialize Leaflet Map
 function initMap() {
   map = L.map("map", {
@@ -84,7 +121,7 @@ function initMap() {
     attributionControl: true,
   }).setView([-33.96, 18.83], 12);
 
-  // Light map tiles (OSM standard)
+  // Standard OSM tiles. The visual filter never affects GPS or routing layers.
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     maxZoom: 19,
@@ -324,8 +361,17 @@ async function loadHeatmap(localFiles) {
     renderHeatmap();
     map.fitBounds(state.heatmapBounds, { padding: [35, 35], maxZoom: 16 });
     document.getElementById("heatmap-max-rides").textContent = `${data.maxRides} ride${data.maxRides === 1 ? "" : "s"}`;
-    document.querySelector(".heatmap-scale").style.background =
-      `linear-gradient(to right, ${GpxHeatmap.heatmapColor(1, data.maxRides)}, ${GpxHeatmap.heatmapColor(data.maxRides, data.maxRides)})`;
+    const steps = Math.min(7, data.maxRides);
+    document.querySelector(".heatmap-scale").replaceChildren(
+      ...Array.from({ length: steps }, (_, index) => {
+        const count = 1 + Math.round(((data.maxRides - 1) * index) / Math.max(1, steps - 1));
+        const sample = document.createElement("span");
+        sample.style.background = GpxHeatmap.heatmapColor(count, data.maxRides);
+        sample.style.height = heatmapWidth(count, data.maxRides) + "px";
+        sample.title = String(count);
+        return sample;
+      }),
+    );
     document.getElementById("heatmap-details").classList.remove("hidden");
     status.textContent = `${data.usedFiles} GPX files combined. Most frequent stretch: ${data.maxRides} rides.${data.ignoredGaps ? ` ${data.ignoredGaps} large GPS gaps excluded.` : ""}${skipped.length ? ` ${skipped.length} files skipped. ${skipped.join("; ")}` : ""}`;
   } catch (error) {
@@ -337,20 +383,29 @@ async function loadHeatmap(localFiles) {
   }
 }
 
+function heatmapWidth(count, maximum) {
+  return maximum > 1 ? 3 + (5 * Math.log(count)) / Math.log(maximum) : 3;
+}
+
 function renderHeatmap() {
   state.heatmapLayerGroup.clearLayers();
   const data = state.heatmapData;
   if (!data || !document.getElementById("heatmap-visible").checked) return;
   const bounds = L.latLngBounds();
   const renderer = L.canvas({ padding: 0.2 });
-  // Draw darker bands last, with full opacity so duplicate GPS points do not
+  // Draw wider bands last, with full opacity so duplicate GPS points do not
   // change intensity. This layer remains independent of the planner and GPX viewer.
   for (const band of data.bands) {
     for (const coords of band.paths) {
       coords.forEach((coord) => bounds.extend(coord));
-      L.polyline(coords, { color: GpxHeatmap.heatmapColor(band.count, data.maxRides), weight: 5, opacity: 1, lineCap: "round", interactive: false, renderer }).addTo(
-        state.heatmapLayerGroup,
-      );
+      L.polyline(coords, {
+        color: GpxHeatmap.heatmapColor(band.count, data.maxRides),
+        weight: heatmapWidth(band.count, data.maxRides),
+        opacity: 1,
+        lineCap: "round",
+        interactive: false,
+        renderer,
+      }).addTo(state.heatmapLayerGroup);
     }
   }
   state.heatmapBounds = bounds;
@@ -410,7 +465,7 @@ function drawOpenedGpx(gpx, backgroundPaths = []) {
   const bounds = L.latLngBounds();
   state.gpxLayerGroup.clearLayers();
   const renderer = L.canvas();
-  for (const coords of backgroundPaths) L.polyline(coords, { color: "#7f848e", weight: 2, opacity: 0.4, interactive: false, renderer }).addTo(state.gpxLayerGroup);
+  for (const coords of backgroundPaths) L.polyline(coords, { color: "#abb2bf", weight: 2, opacity: 0.4, interactive: false, renderer }).addTo(state.gpxLayerGroup);
   for (const coords of gpx.paths) {
     coords.forEach((coord) => bounds.extend(coord));
     L.polyline(coords, { color: "#c678dd", weight: 4, opacity: 0.9, interactive: false, renderer }).addTo(state.gpxLayerGroup);
@@ -742,9 +797,9 @@ function renderRoadNetwork() {
 
   state.ways.forEach((way) => {
     L.polyline(way.coords, {
-      color: "#1c1c24", // Subtle road color
+      color: "#21252b", // Subtle road color
       weight: 1.5,
-      opacity: 0.8,
+      opacity: 0.55,
       renderer: canvasRenderer,
       interactive: false,
     }).addTo(state.roadsLayerGroup);
@@ -804,13 +859,13 @@ function renderPointRoute() {
   layer.clearLayers();
   const [leg] = pointRouteLegs();
   if (leg) {
-    L.polyline(leg.coords, { color: "#fc4c02", weight: 6, opacity: 0.95, interactive: false }).addTo(layer);
+    L.polyline(leg.coords, { color: "#98c379", weight: 6, opacity: 0.95, interactive: false }).addTo(layer);
   }
   state.routePoints.forEach(({ node }, index) => {
     L.circleMarker([node.lat, node.lon], {
       radius: index === 0 || index === state.routePoints.length - 1 ? 7 : 4,
-      color: "#ffffff",
-      fillColor: "#fc4c02",
+      color: "#21252b",
+      fillColor: "#98c379",
       fillOpacity: 1,
       weight: 2,
       interactive: false,
@@ -914,7 +969,7 @@ function startSegmentDrawing() {
   });
 
   state.guideLine = L.polyline([], {
-    color: "#fc4c02",
+    color: "#98c379",
     weight: 2,
     dashArray: "5, 8",
     opacity: 0.6,
@@ -976,8 +1031,8 @@ async function handleMapClick(e) {
       // Place start marker
       L.circleMarker([node.lat, node.lon], {
         radius: 8,
-        fillColor: "#fc4c02",
-        color: "#ffffff",
+        fillColor: "#98c379",
+        color: "#21252b",
         weight: 2,
         fillOpacity: 1,
       })
@@ -1000,8 +1055,8 @@ async function handleMapClick(e) {
       // Place end marker
       L.circleMarker([node.lat, node.lon], {
         radius: 8,
-        fillColor: "#ff8a50",
-        color: "#ffffff",
+        fillColor: "#e06c75",
+        color: "#21252b",
         weight: 2,
         fillOpacity: 1,
       })
@@ -1020,7 +1075,7 @@ async function handleMapClick(e) {
 
       // Render preview path
       L.polyline(pathData.coords, {
-        color: "#fc4c02",
+        color: "#98c379",
         weight: 5,
         opacity: 0.8,
       }).addTo(state.tempLayerGroup);
@@ -1080,7 +1135,7 @@ function drawAllSegments() {
   state.segments.forEach((seg, index) => {
     // Draw the path
     L.polyline(seg.coords, {
-      color: "#fc4c02",
+      color: "#98c379",
       weight: 5,
       opacity: 0.9,
       dashArray: null,
@@ -1091,8 +1146,8 @@ function drawAllSegments() {
     // Start Marker (Green Circle)
     L.circleMarker([seg.startNode.lat, seg.startNode.lon], {
       radius: 6,
-      fillColor: "#fc4c02",
-      color: "#ffffff",
+      fillColor: "#98c379",
+      color: "#21252b",
       weight: 2,
       fillOpacity: 1,
     })
@@ -1102,8 +1157,8 @@ function drawAllSegments() {
     // End Marker (Dark Red Circle)
     L.circleMarker([seg.endNode.lat, seg.endNode.lon], {
       radius: 6,
-      fillColor: "#bf360c",
-      color: "#ffffff",
+      fillColor: "#e06c75",
+      color: "#21252b",
       weight: 2,
       fillOpacity: 1,
     })
@@ -1354,7 +1409,7 @@ function renderRoute(legs) {
     leg.coords.forEach((coord) => bounds.extend(coord));
 
     L.polyline(leg.coords, {
-      color: isSegment ? "#fc4c02" : "#2196f3",
+      color: isSegment ? "#98c379" : "#61afef",
       weight: isSegment ? 6 : 3.5,
       opacity: 0.95,
       dashArray: isSegment ? null : "8, 6",
@@ -1475,7 +1530,7 @@ function renderElevation(data) {
     svg.appendChild(node);
     return node;
   }
-  element("line", { x1: 42, y1: 142, x2: 350, y2: 142, stroke: "#7f848e" });
+  element("line", { x1: 42, y1: 142, x2: 350, y2: 142, stroke: "#abb2bf" });
   element("text", { x: 2, y: 26 }, `${Math.round(Math.max(high, low + 10))} m`);
   element("text", { x: 2, y: 145 }, `${Math.round(low)} m`);
   element("text", { x: 42, y: 164 }, "0 km");
@@ -1487,11 +1542,11 @@ function renderElevation(data) {
         element("polyline", {
           points: run.map((p) => `${x(p).toFixed(2)},${y(p).toFixed(2)}`).join(" "),
           fill: "none",
-          stroke: leg.type === "segment" ? "#fc4c02" : "#2196f3",
+          stroke: leg.type === "segment" ? "#98c379" : "#61afef",
           "stroke-width": 2.5,
           "stroke-linejoin": "round",
         });
-      else if (run.length === 1) element("circle", { cx: x(run[0]), cy: y(run[0]), r: 2, fill: leg.type === "segment" ? "#fc4c02" : "#2196f3" });
+      else if (run.length === 1) element("circle", { cx: x(run[0]), cy: y(run[0]), r: 2, fill: leg.type === "segment" ? "#98c379" : "#61afef" });
       run = [];
     };
     for (const point of leg.elevationProfile || []) {
@@ -1512,7 +1567,7 @@ function renderElevation(data) {
     document.getElementById("elevation-hover").textContent =
       `${(point.distanceMeters / 1000).toFixed(2)} km · ${height}${Number.isFinite(point.gradePercent) ? ` · ~${point.gradePercent}%` : ""}`;
     if (!state.elevationMarker)
-      state.elevationMarker = L.circleMarker([point.lat, point.lon], { radius: 7, color: "#fff", weight: 2, fillColor: "#282c34", fillOpacity: 1 }).addTo(map);
+      state.elevationMarker = L.circleMarker([point.lat, point.lon], { radius: 7, color: "#61afef", weight: 2, fillColor: "#282c34", fillOpacity: 1 }).addTo(map);
     else state.elevationMarker.setLatLng([point.lat, point.lon]);
   }
   slider.oninput = () => inspect(Number(slider.value));

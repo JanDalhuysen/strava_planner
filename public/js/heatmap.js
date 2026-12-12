@@ -103,9 +103,8 @@
 
   function heatmapColor(count, maximum) {
     const fraction = maximum > 1 ? Math.log(count) / Math.log(maximum) : 0;
-    const light = [255, 194, 139],
-      dark = [105, 28, 4];
-    return `rgb(${light.map((value, i) => Math.round(value + (dark[i] - value) * fraction)).join(", ")})`;
+    // One Dark blue, green and red. Stroke width carries the continuous frequency.
+    return fraction < 0.25 ? "rgb(97, 175, 239)" : fraction < 0.75 ? "rgb(152, 195, 121)" : "rgb(224, 108, 117)";
   }
 
   const api = { buildHeatmap, heatmapColor };
