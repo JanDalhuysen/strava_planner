@@ -1,1 +1,5 @@
-{ "endOfLine": "lf", "proseWrap": "always", "printWidth": 180 }
+{
+  "endOfLine": "lf",
+  "proseWrap": "always",
+  "printWidth": 240
+}

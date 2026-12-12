@@ -1,6 +1,48 @@
+# Handle all text files automatically:
+# Keep repository text and checkouts LF unless overridden below.
 * text=auto eol=lf
 
+# Explicitly force LF for files that must work on Linux/Mac (like shell scripts)
 *.sh text eol=lf
 
+# Explicitly force CRLF for files that must work on Windows (like batch files)
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# Mark true binary files to prevent accidental line-ending changes
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.mov binary
+*.mp4 binary
+*.mp3 binary
+*.flv binary
+*.fla binary
+*.swf binary
+*.gz binary
+*.zip binary
+*.7z binary
+*.ttf binary
+*.eot binary
+*.woff binary
+*.pyc binary
+*.pdf binary
+
+*.glb binary
+*.bin binary
+*.wasm binary
+*.task binary
+*.woff2 binary
+*.exe binary
+*.stl binary
+*.webp binary
+*.avif binary
+*.wav binary
+*.m4a binary
+*.ogg binary
+*.dll binary
+*.jar binary
+*.a binary
+*.db binary
